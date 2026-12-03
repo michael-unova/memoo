@@ -7,7 +7,7 @@ export const ABOUT = {
   lilyMarketUrl: 'https://lilymarket.mg',
   musicUrl: '',
   /** Full LinkedIn profile address, for example https://www.linkedin.com/in/your-name */
-  linkedinUrl: '',
+  linkedinUrl: 'https://www.linkedin.com/in/rovaniainamichael/',
   musicLabel: 'My music',
   version: '1.1',
   year: 2026,
