@@ -1,0 +1,150 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { auth } from './firebase';
+import { watchMember, watchMembers } from './data/users';
+import { watchMyConversations, markDelivered } from './data/chat';
+import { startPresence } from './data/presence';
+import { refreshPush } from './data/push';
+import { isUnread } from './lib/status';
+import type { Conversation, Member } from './data/types';
+
+interface AppState {
+  user: User | null;
+  authReady: boolean;
+  me: Member | null;
+  profileReady: boolean;
+  members: Member[];
+  memberById: (uid: string) => Member | undefined;
+  conversations: Conversation[];
+  unreadChats: number;
+  toast: (text: string) => void;
+  logout: () => Promise<void>;
+}
+
+const Ctx = createContext<AppState | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [me, setMe] = useState<Member | null>(null);
+  const [profileReady, setProfileReady] = useState(false);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [toastText, setToastText] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
+
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (u) => {
+        setUser(u);
+        setAuthReady(true);
+        if (!u) {
+          setMe(null);
+          setProfileReady(true);
+        } else {
+          setProfileReady(false);
+        }
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    if (!user) return;
+    return watchMember(
+      user.uid,
+      (m) => {
+        setMe(m);
+        setProfileReady(true);
+      },
+      () => setProfileReady(true),
+    );
+  }, [user]);
+
+  const active = !!me && me.status === 'active';
+
+  useEffect(() => {
+    if (!active) return;
+    return watchMembers(setMembers);
+  }, [active]);
+
+  useEffect(() => {
+    if (!active || !user) return;
+    const stop = startPresence(user.uid);
+    refreshPush(user.uid).catch(() => undefined);
+    return stop;
+  }, [active, user]);
+
+  useEffect(() => {
+    if (!active || !user) return;
+    return watchMyConversations(user.uid, setConversations);
+  }, [active, user]);
+
+  // Delivered: as soon as this device receives a newer message, tell the sender.
+  useEffect(() => {
+    if (!user) return;
+    for (const c of conversations) {
+      const last = c.lastMessage;
+      if (!last || last.at == null || last.senderId === user.uid) continue;
+      const mine = c.delivered[user.uid];
+      if (mine == null || mine < last.at) markDelivered(c.id, user.uid).catch(() => undefined);
+    }
+  }, [conversations, user]);
+
+  const byId = useMemo(() => new Map(members.map((m) => [m.uid, m])), [members]);
+  const memberById = useCallback((uid: string) => (me && uid === me.uid ? me : byId.get(uid)), [byId, me]);
+
+  const unreadChats = useMemo(
+    () =>
+      user
+        ? conversations.filter((c) => isUnread(c.lastMessage?.at, c.lastMessage?.senderId, c.reads[user.uid], user.uid)).length
+        : 0,
+    [conversations, user],
+  );
+
+  const toast = useCallback((text: string) => {
+    setToastText(text);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToastText(null), 3200);
+  }, []);
+
+  const logout = useCallback(async () => {
+    await signOut(auth);
+  }, []);
+
+  const value: AppState = {
+    user,
+    authReady,
+    me,
+    profileReady,
+    members,
+    memberById,
+    conversations,
+    unreadChats,
+    toast,
+    logout,
+  };
+
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      {toastText && (
+        <div className="toast" role="status">
+          {toastText}
+        </div>
+      )}
+    </Ctx.Provider>
+  );
+}
+
+export function useApp(): AppState {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useApp must be used inside AppProvider');
+  return v;
+}
+
+/** The signed-in, active member. Only use inside screens guarded by the router. */
+export function useMe(): Member {
+  const { me } = useApp();
+  if (!me) throw new Error('Not signed in');
+  return me;
+}

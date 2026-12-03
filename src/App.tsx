@@ -1,0 +1,100 @@
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { AppProvider, useApp } from './AppContext';
+import { BottomNav } from './components/BottomNav';
+import { Spinner } from './components/ui';
+import { configMissing } from './firebase';
+import { Feed } from './screens/Feed';
+import { SignIn } from './screens/SignIn';
+import { Welcome } from './screens/Welcome';
+
+const PostDetail = lazy(() => import('./screens/PostDetail').then((m) => ({ default: m.PostDetail })));
+const Chats = lazy(() => import('./screens/Chats').then((m) => ({ default: m.Chats })));
+const ChatRoom = lazy(() => import('./screens/ChatRoom').then((m) => ({ default: m.ChatRoom })));
+const GroupInfo = lazy(() => import('./screens/GroupInfo').then((m) => ({ default: m.GroupInfo })));
+const Profile = lazy(() => import('./screens/Profile').then((m) => ({ default: m.Profile })));
+const EditProfile = lazy(() => import('./screens/EditProfile').then((m) => ({ default: m.EditProfile })));
+const Humeur = lazy(() => import('./screens/Humeur').then((m) => ({ default: m.Humeur })));
+const About = lazy(() => import('./screens/About').then((m) => ({ default: m.About })));
+const Install = lazy(() => import('./screens/Install').then((m) => ({ default: m.Install })));
+const Admin = lazy(() => import('./screens/Admin').then((m) => ({ default: m.Admin })));
+
+const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/];
+
+function Removed() {
+  const { logout } = useApp();
+  return (
+    <main className="splash">
+      <div className="center">
+        <h1 style={{ margin: 0, fontFamily: 'var(--display)' }}>You no longer have access</h1>
+        <p style={{ color: '#A9AEBB', margin: 0 }}>An admin removed this account from Memoo. Talk to your team if this is a mistake.</p>
+      </div>
+      <button className="btn btn-lg btn-block" style={{ background: '#FFFDF9', color: '#1B1F2A', maxWidth: 420 }} onClick={logout}>
+        Sign out
+      </button>
+    </main>
+  );
+}
+
+function Shell() {
+  const { user, authReady, me, profileReady } = useApp();
+  const loc = useLocation();
+
+  if (!authReady || (user && !profileReady)) {
+    return (
+      <div className="splash" style={{ justifyContent: 'center' }}>
+        <div className="spinner" role="status" aria-label="Loading" />
+      </div>
+    );
+  }
+  if (!user) return <SignIn />;
+  if (!me) return <Welcome />;
+  if (me.status !== 'active') return <Removed />;
+
+  const showNav = NAV_ROUTES.some((r) => r.test(loc.pathname));
+
+  return (
+    <div className="app">
+      <Suspense fallback={<Spinner />}>
+        <Routes>
+          <Route path="/" element={<Feed />} />
+          <Route path="/post/:id" element={<PostDetail />} />
+          <Route path="/chats" element={<Chats />} />
+          <Route path="/chats/:id" element={<ChatRoom />} />
+          <Route path="/chats/:id/info" element={<GroupInfo />} />
+          <Route path="/me" element={<Profile />} />
+          <Route path="/me/edit" element={<EditProfile />} />
+          <Route path="/u/:uid" element={<Profile />} />
+          <Route path="/humeur" element={<Humeur />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/install" element={<Install />} />
+          <Route path="/admin" element={<Admin />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+      {showNav && <BottomNav />}
+    </div>
+  );
+}
+
+function SetupNeeded() {
+  return (
+    <main className="splash">
+      <div className="center">
+        <h1 style={{ margin: 0, fontFamily: 'var(--display)' }}>Memoo is not configured yet</h1>
+        <p style={{ color: '#A9AEBB', margin: 0 }}>Missing Firebase settings: {configMissing.join(', ')}. Add them as environment variables and rebuild.</p>
+      </div>
+    </main>
+  );
+}
+
+export default function App() {
+  if (configMissing.length > 0) return <SetupNeeded />;
+  return (
+    <BrowserRouter>
+      <AppProvider>
+        <Shell />
+      </AppProvider>
+    </BrowserRouter>
+  );
+}

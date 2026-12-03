@@ -1,0 +1,294 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function me() {
+      return request.auth.uid;
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid));
+    }
+
+    function isMember() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(me()))
+        && userDoc(me()).data.status == 'active';
+    }
+
+    function role() {
+      return userDoc(me()).data.role;
+    }
+
+    function isAdmin() {
+      return isMember() && role() == 'admin';
+    }
+
+    function isLead() {
+      return isMember() && role() in ['lead', 'admin'];
+    }
+
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function validString(v, max) {
+      return v is string && v.size() <= max;
+    }
+
+    function validHandle(h) {
+      return h is string && h.matches('^[a-z0-9._]{3,20}$');
+    }
+
+    function validMood(m) {
+      return m is map
+        && m.keys().hasOnly(['key', 'text', 'expiresAt'])
+        && m.key in ['loved', 'inlove', 'happy', 'motivated', 'busy', 'overwhelmed', 'sad', 'tired', 'custom']
+        && validString(m.text, 40)
+        && m.expiresAt is number;
+    }
+
+    function validMedia(items, max) {
+      return items is list && items.size() <= max;
+    }
+
+    // App configuration: only admins read or change the invite code.
+    match /config/app {
+      allow read, write: if isAdmin();
+    }
+
+    // Proof that a new member entered the right invite code. Never readable by others.
+    match /joins/{uid} {
+      allow read: if signedIn() && (me() == uid || isAdmin());
+      allow create: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['code', 'at'])
+        && exists(/databases/$(database)/documents/config/app)
+        && request.resource.data.code == get(/databases/$(database)/documents/config/app).data.inviteCode
+        && request.resource.data.at == request.time;
+      allow update, delete: if false;
+    }
+
+    // Nickname reservations keep nicknames unique.
+    match /handles/{handle} {
+      allow read: if signedIn();
+      allow create: if signedIn() && validHandle(handle)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == me();
+      allow delete: if signedIn() && resource.data.uid == me();
+      allow update: if false;
+    }
+
+    match /users/{uid} {
+      allow read: if isMember() || (signedIn() && me() == uid);
+
+      allow create: if signedIn() && me() == uid
+        && request.resource.data.keys().hasOnly(['preferredName', 'nickname', 'handleLower', 'photoURL', 'bio', 'role', 'status', 'createdAt'])
+        && validString(request.resource.data.preferredName, 30) && request.resource.data.preferredName.size() >= 2
+        && validString(request.resource.data.nickname, 21)
+        && validHandle(request.resource.data.handleLower)
+        && request.resource.data.nickname.lower() == request.resource.data.handleLower
+        && (request.resource.data.photoURL == null || validString(request.resource.data.photoURL, 2048))
+        && validString(request.resource.data.bio, 160)
+        && request.resource.data.role == 'member'
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/joins/$(uid))
+        && getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handleLower)).data.uid == uid;
+
+      // Members edit their own profile and mood; role and status are admin-only.
+      allow update: if isMember() && me() == uid
+        && changed().hasOnly(['preferredName', 'nickname', 'handleLower', 'photoURL', 'bio', 'mood'])
+        && validString(request.resource.data.preferredName, 30) && request.resource.data.preferredName.size() >= 2
+        && validHandle(request.resource.data.handleLower)
+        && request.resource.data.nickname.lower() == request.resource.data.handleLower
+        && (request.resource.data.photoURL == null || validString(request.resource.data.photoURL, 2048))
+        && validString(request.resource.data.bio, 160)
+        && (!('mood' in request.resource.data) || validMood(request.resource.data.mood))
+        && (!changed().hasAny(['handleLower'])
+            || getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handleLower)).data.uid == uid);
+
+      allow update: if isAdmin() && me() != uid
+        && changed().hasOnly(['role', 'status'])
+        && request.resource.data.role in ['member', 'lead', 'admin']
+        && request.resource.data.status in ['active', 'removed'];
+
+      allow delete: if false;
+
+      // Push notification tokens: private to the owner; read by Cloud Functions.
+      match /tokens/{token} {
+        allow read, write: if signedIn() && me() == uid;
+      }
+
+      // Personal calendar.
+      match /events/{eventId} {
+        allow read: if isMember() && (me() == uid || resource.data.visibility == 'everyone');
+        allow create: if isMember() && me() == uid
+          && request.resource.data.keys().hasOnly(['title', 'date', 'start', 'end', 'kind', 'visibility', 'createdAt'])
+          && validString(request.resource.data.title, 80) && request.resource.data.title.size() > 0
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && validString(request.resource.data.start, 5)
+          && validString(request.resource.data.end, 5)
+          && request.resource.data.kind in ['shift', 'off', 'event', 'personal']
+          && request.resource.data.visibility in ['everyone', 'me'];
+        allow delete: if isMember() && me() == uid;
+        allow update: if false;
+      }
+    }
+
+    match /posts/{postId} {
+      allow read: if isMember();
+
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['authorId', 'type', 'text', 'images', 'voice', 'eventDate', 'createdAt', 'seenCount', 'seenPreview', 'reactionCounts', 'commentCount'])
+        && request.resource.data.authorId == me()
+        && request.resource.data.type in ['info', 'event', 'dresscode', 'urgent']
+        && (request.resource.data.type != 'urgent' || isLead())
+        && validString(request.resource.data.text, 5000)
+        && validMedia(request.resource.data.images, 6)
+        && (request.resource.data.voice == null || request.resource.data.voice is map)
+        && (request.resource.data.eventDate == null || request.resource.data.eventDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && (request.resource.data.text.size() > 0 || request.resource.data.images.size() > 0 || request.resource.data.voice != null)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.seenCount == 0
+        && request.resource.data.seenPreview.size() == 0
+        && request.resource.data.reactionCounts.size() == 0
+        && request.resource.data.commentCount == 0;
+
+      // Counters are kept by Cloud Functions only.
+      allow update: if false;
+      allow delete: if isMember() && (resource.data.authorId == me() || isAdmin());
+
+      // Created automatically when the post stays on screen for 2 seconds.
+      match /seen/{uid} {
+        allow read: if isMember();
+        allow create: if isMember() && me() == uid
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+        allow update, delete: if false;
+      }
+
+      match /reactions/{uid} {
+        allow read: if isMember();
+        allow create, update: if isMember() && me() == uid
+          && request.resource.data.keys().hasOnly(['kind', 'at'])
+          && request.resource.data.kind in ['like', 'love', 'haha', 'thanks']
+          && request.resource.data.at == request.time;
+        allow delete: if isMember() && me() == uid;
+      }
+
+      match /comments/{commentId} {
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['authorId', 'text', 'createdAt'])
+          && request.resource.data.authorId == me()
+          && validString(request.resource.data.text, 2000) && request.resource.data.text.size() > 0
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isMember() && (resource.data.authorId == me() || isAdmin());
+        allow update: if false;
+      }
+    }
+
+    match /conversations/{cid} {
+      function isDmOfMe() {
+        return cid.split('_').size() == 2 && !cid.matches('^g_.*') && me() in cid.split('_');
+      }
+
+      function inConversation() {
+        return me() in resource.data.members;
+      }
+
+      function onlyMyPointer(field) {
+        return !(field in changed())
+          || request.resource.data[field].diff(resource.data[field]).affectedKeys().hasOnly([me()]);
+      }
+
+      function validLastMessage() {
+        return request.resource.data.lastMessage.senderId == me()
+          && request.resource.data.lastMessage.at == request.time
+          && validString(request.resource.data.lastMessage.text, 200);
+      }
+
+      allow get: if isMember() && ((resource == null && isDmOfMe()) || (resource != null && inConversation()));
+      allow list: if isMember() && me() in resource.data.members;
+
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['type', 'members', 'admins', 'name', 'photoURL', 'createdBy', 'lastMessage', 'updatedAt', 'reads', 'delivered'])
+        && request.resource.data.createdBy == me()
+        && me() in request.resource.data.members
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.reads.keys().hasOnly([me()])
+        && request.resource.data.delivered.size() == 0
+        && (
+          (request.resource.data.type == 'dm'
+            && request.resource.data.members.size() == 2
+            && request.resource.data.members[0] < request.resource.data.members[1]
+            && cid == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+            && request.resource.data.admins.size() == 0
+            && request.resource.data.lastMessage == null)
+          ||
+          (request.resource.data.type == 'group'
+            && cid.matches('^g_[A-Za-z0-9]{20}$')
+            && request.resource.data.members.size() >= 2
+            && request.resource.data.members.size() <= 256
+            && request.resource.data.admins == [me()]
+            && validString(request.resource.data.name, 60) && request.resource.data.name.size() > 0
+            && validLastMessage())
+        );
+
+      // Sending a message, reading and delivery pointers.
+      allow update: if isMember() && inConversation()
+        && changed().hasOnly(['lastMessage', 'updatedAt', 'reads', 'delivered'])
+        && onlyMyPointer('reads')
+        && onlyMyPointer('delivered')
+        && (!('lastMessage' in changed()) || validLastMessage());
+
+      // Group admins rename, add or remove members.
+      allow update: if isMember() && inConversation()
+        && resource.data.type == 'group'
+        && me() in resource.data.admins
+        && changed().hasOnly(['name', 'photoURL', 'members', 'admins', 'lastMessage', 'updatedAt'])
+        && request.resource.data.members.size() <= 256
+        && validString(request.resource.data.name, 60) && request.resource.data.name.size() > 0
+        && (!('lastMessage' in changed()) || validLastMessage());
+
+      // Any member can add people to a group or leave it.
+      allow update: if isMember() && inConversation()
+        && resource.data.type == 'group'
+        && changed().hasOnly(['members', 'admins', 'lastMessage', 'updatedAt'])
+        && (
+          request.resource.data.members.hasAll(resource.data.members)
+          || resource.data.members.removeAll([me()]).toSet() == request.resource.data.members.toSet()
+        )
+        && request.resource.data.admins.toSet().difference(resource.data.admins.toSet()).size() == 0
+        && request.resource.data.members.size() <= 256
+        && (!('lastMessage' in changed()) || validLastMessage());
+
+      allow delete: if false;
+
+      match /messages/{mid} {
+        function parent() {
+          return get(/databases/$(database)/documents/conversations/$(cid)).data;
+        }
+
+        allow read: if isMember() && me() in parent().members;
+        allow create: if isMember()
+          && (me() in getAfter(/databases/$(database)/documents/conversations/$(cid)).data.members
+              || me() in get(/databases/$(database)/documents/conversations/$(cid)).data.members)
+          && request.resource.data.senderId == me()
+          && request.resource.data.kind in ['text', 'image', 'voice', 'system']
+          && validString(request.resource.data.text, 4000)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.keys().hasOnly(['senderId', 'kind', 'text', 'image', 'voice', 'createdAt'])
+          && (request.resource.data.kind != 'text' || request.resource.data.text.size() > 0)
+          && (request.resource.data.kind != 'image' || request.resource.data.image is map)
+          && (request.resource.data.kind != 'voice' || request.resource.data.voice is map);
+        allow update, delete: if false;
+      }
+    }
+  }
+}

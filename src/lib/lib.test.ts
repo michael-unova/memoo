@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { dmId, dmPeer, handleError, initials, isDmId, normalizeHandle, preferredNameError } from './ids';
+import { directStatus, isUnread, seenByMembers, seenSummary } from './status';
+import { duration, isoDate, monthGrid, shortTime } from './time';
+import { activeMood, isPostType, moodStyle } from './catalog';
+import { downsample, extForMime, pickVoiceMime } from './voice';
+import { fitWithin } from './media';
+
+describe('ids', () => {
+  it('builds the same direct chat id in both directions', () => {
+    expect(dmId('b', 'a')).toBe('a_b');
+    expect(dmId('a', 'b')).toBe('a_b');
+    expect(() => dmId('a', 'a')).toThrow();
+  });
+  it('finds the peer of a direct chat', () => {
+    expect(dmPeer('a_b', 'a')).toBe('b');
+    expect(dmPeer('a_b', 'c')).toBeNull();
+    expect(dmPeer('g_x', 'a')).toBeNull();
+    expect(isDmId('a_b')).toBe(true);
+    expect(isDmId('g_x')).toBe(false);
+  });
+  it('validates nicknames', () => {
+    expect(normalizeHandle(' @Mike ')).toBe('mike');
+    expect(handleError('mi')).toMatch(/At least/);
+    expect(handleError('mike!')).toMatch(/Only/);
+    expect(handleError('_mike')).toMatch(/start or end/);
+    expect(handleError('mi..ke')).toMatch(/row/);
+    expect(handleError('mike.r_92')).toBeNull();
+  });
+  it('validates preferred names and initials', () => {
+    expect(preferredNameError('M')).not.toBeNull();
+    expect(preferredNameError('Michael')).toBeNull();
+    expect(initials('Michael')).toBe('MI');
+    expect(initials('Fanja Rabe')).toBe('FR');
+  });
+});
+
+describe('status', () => {
+  it('computes direct message status', () => {
+    expect(directStatus(null, true, 0, 0)).toBe('sending');
+    expect(directStatus(100, false, 50, 40)).toBe('sent');
+    expect(directStatus(100, false, 120, 40)).toBe('delivered');
+    expect(directStatus(100, false, 120, 130)).toBe('seen');
+    expect(directStatus(100, false, null, 130)).toBe('seen');
+  });
+  it('lists group readers', () => {
+    expect(seenByMembers(100, 'me', { me: 200, a: 150, b: 90, c: null })).toEqual(['a']);
+  });
+  it('detects unread chats', () => {
+    expect(isUnread(100, 'a', 50, 'me')).toBe(true);
+    expect(isUnread(100, 'me', 50, 'me')).toBe(false);
+    expect(isUnread(100, 'a', 150, 'me')).toBe(false);
+    expect(isUnread(100, 'a', null, 'me')).toBe(true);
+  });
+  it('summarises seen by', () => {
+    expect(seenSummary([], 0)).toBe('Not seen yet');
+    expect(seenSummary(['Nirina'], 1)).toBe('Seen by Nirina');
+    expect(seenSummary(['Nirina', 'Fanja'], 2)).toBe('Seen by Nirina and Fanja');
+    expect(seenSummary(['Nirina', 'Fanja', 'Toky'], 24)).toBe('Seen by Nirina, Fanja, Toky and 21 others');
+    expect(seenSummary(['Nirina', 'Fanja', 'Toky'], 4)).toBe('Seen by Nirina, Fanja, Toky and 1 other');
+  });
+});
+
+describe('time', () => {
+  it('formats durations and dates', () => {
+    expect(duration(7)).toBe('0:07');
+    expect(duration(75)).toBe('1:15');
+    expect(isoDate(new Date(2026, 11, 3))).toBe('2026-12-03');
+  });
+  it('builds a Monday-first month grid', () => {
+    const grid = monthGrid(2026, 11);
+    expect(grid.length % 7).toBe(0);
+    expect(grid[0]).toBeNull();
+    expect(grid[1]?.getDate()).toBe(1);
+    expect(grid.filter(Boolean).length).toBe(31);
+  });
+  it('formats short times', () => {
+    const now = new Date(2026, 11, 3, 12, 0).getTime();
+    expect(shortTime(now - 10_000, now)).toBe('now');
+    expect(shortTime(now - 5 * 60_000, now)).toBe('5 min');
+    expect(shortTime(now - 26 * 3600_000, now)).toBe('Yesterday');
+  });
+});
+
+describe('catalog', () => {
+  it('expires moods', () => {
+    expect(activeMood({ key: 'busy', text: '', expiresAt: 10 }, 20)).toBeNull();
+    expect(activeMood({ key: 'busy', text: '', expiresAt: 30 }, 20)?.key).toBe('busy');
+    expect(moodStyle({ key: 'busy', text: '', expiresAt: 30 }).label).toBe('Busy');
+    expect(moodStyle({ key: 'custom', text: 'Need coffee', expiresAt: 30 }).label).toBe('Need coffee');
+  });
+  it('checks post types', () => {
+    expect(isPostType('urgent')).toBe(true);
+    expect(isPostType('spam')).toBe(false);
+  });
+});
+
+describe('media and voice', () => {
+  it('fits images without upscaling', () => {
+    expect(fitWithin(4000, 3000)).toEqual({ width: 1600, height: 1200 });
+    expect(fitWithin(800, 600)).toEqual({ width: 800, height: 600 });
+  });
+  it('prefers mp4 voice notes', () => {
+    expect(pickVoiceMime((t) => t === 'audio/webm' || t === 'audio/mp4')).toBe('audio/mp4');
+    expect(pickVoiceMime(() => false)).toBeNull();
+    expect(extForMime('audio/webm;codecs=opus')).toBe('webm');
+    expect(extForMime('audio/mp4')).toBe('m4a');
+  });
+  it('downsamples waveform peaks', () => {
+    expect(downsample([], 4)).toHaveLength(4);
+    expect(downsample([0.1, 0.9, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8], 4)).toEqual([0.9, 0.4, 0.6, 0.8]);
+  });
+});
