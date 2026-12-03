@@ -6,8 +6,8 @@ import { BottomNav } from '../src/components/BottomNav';
 import '../src/styles.css';
 import type { Member } from '../src/data/types';
 
-const me: Member = { uid: 'me', preferredName: 'Michael', nickname: 'mike', handleLower: 'mike', photoURL: null, bio: 'Night Owls', role: 'admin', status: 'active', mood: { key: 'busy', text: '', expiresAt: Date.now() + 1e7 }, createdAt: 0 };
-const fanja: Member = { ...me, uid: 'fanja', preferredName: 'Fanja', nickname: 'fanjou', handleLower: 'fanjou', role: 'member', mood: { key: 'inlove', text: '', expiresAt: Date.now() + 1e7 } };
+const me: Member = { uid: 'me', preferredName: 'Michael', nickname: 'mike', handleLower: 'mike', photoURL: null, bio: 'Night Owls', role: 'admin', title: 'sup', team: 'Night Owls', statusReason: '', status: 'active', mood: { key: 'busy', text: '', expiresAt: Date.now() + 1e7 }, createdAt: 0 };
+const fanja: Member = { ...me, uid: 'fanja', preferredName: 'Fanja', nickname: 'fanjou', handleLower: 'fanjou', role: 'member', title: 'agent', mood: { key: 'inlove', text: '', expiresAt: Date.now() + 1e7 } };
 const state: AppState = {
   user: { uid: 'me', email: 'me@example.com' } as AppState['user'],
   authReady: true, me, profileReady: true, members: [me, fanja],
@@ -26,6 +26,7 @@ const screens: Record<string, React.LazyExoticComponent<() => JSX.Element>> = {
   notifications: lazy(() => import('../src/screens/Notifications').then((m) => ({ default: m.Notifications }))),
   search: lazy(() => import('../src/screens/Search').then((m) => ({ default: m.Search }))),
   editor: lazy(() => import('./editor').then((m) => ({ default: m.EditorSmoke }))),
+  adminpeople: lazy(() => import('./admin').then((m) => ({ default: m.AdminSmoke }))),
   admin: lazy(() => import('../src/screens/Admin').then((m) => ({ default: m.Admin }))),
 };
 const name = new URLSearchParams(location.search).get('s') ?? 'feed';

@@ -12,10 +12,10 @@ import {
   setDoc,
 } from 'firebase/firestore';
 import { db } from '../firebase';
-import type { Mood } from '../lib/catalog';
+import { isTitle, type Mood } from '../lib/catalog';
 import { normalizeHandle } from '../lib/ids';
 import { prepareAvatar, randomName } from '../lib/media';
-import type { Member, Role } from './types';
+import type { Member } from './types';
 import { ms, str, uploadBlob } from './util';
 
 function toMember(id: string, d: Record<string, unknown>): Member {
@@ -28,7 +28,10 @@ function toMember(id: string, d: Record<string, unknown>): Member {
     photoURL: typeof d.photoURL === 'string' && d.photoURL ? d.photoURL : null,
     bio: str(d.bio),
     role: d.role === 'admin' || d.role === 'lead' ? d.role : 'member',
-    status: d.status === 'removed' ? 'removed' : 'active',
+    title: isTitle(d.title) ? d.title : 'agent',
+    team: str(d.team),
+    status: d.status === 'removed' ? 'removed' : d.status === 'suspended' ? 'suspended' : 'active',
+    statusReason: str(d.statusReason),
     mood:
       mood && typeof mood.key === 'string'
         ? { key: mood.key as Mood['key'], text: str(mood.text), expiresAt: ms(mood.expiresAt) ?? 0 }
@@ -53,6 +56,15 @@ export function watchMember(uid: string, cb: (m: Member | null) => void, onError
 export function watchMembers(cb: (list: Member[]) => void, onError?: (e: Error) => void): () => void {
   return onSnapshot(
     query(collection(db, 'users'), where('status', '==', 'active')),
+    (snap) => cb(snap.docs.map((d) => toMember(d.id, d.data())).sort((a, b) => a.preferredName.localeCompare(b.preferredName))),
+    (e) => onError?.(e),
+  );
+}
+
+/** Everyone, including suspended and removed people. Admins only. */
+export function watchAllUsers(cb: (list: Member[]) => void, onError?: (e: Error) => void): () => void {
+  return onSnapshot(
+    collection(db, 'users'),
     (snap) => cb(snap.docs.map((d) => toMember(d.id, d.data())).sort((a, b) => a.preferredName.localeCompare(b.preferredName))),
     (e) => onError?.(e),
   );
@@ -136,10 +148,4 @@ export async function setInviteCode(code: string): Promise<void> {
   await setDoc(doc(db, 'config', 'app'), { inviteCode: code.trim() }, { merge: true });
 }
 
-export async function setRole(uid: string, role: Role): Promise<void> {
-  await updateDoc(doc(db, 'users', uid), { role });
-}
 
-export async function removeMember(uid: string): Promise<void> {
-  await updateDoc(doc(db, 'users', uid), { status: 'removed' });
-}

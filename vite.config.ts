@@ -49,6 +49,7 @@ export default defineConfig({
           if (id.includes('@firebase/storage') || id.includes('firebase/storage')) return 'fb-storage';
           if (id.includes('@firebase/messaging') || id.includes('firebase/messaging') || id.includes('@firebase/installations')) return 'fb-messaging';
           if (id.includes('@firebase/auth') || id.includes('firebase/auth')) return 'fb-auth';
+          if (id.includes('@firebase/functions') || id.includes('firebase/functions')) return 'fb-functions';
           if (id.includes('@firebase') || id.includes('/firebase/')) return 'fb-core';
           if (id.includes('node_modules/react') || id.includes('node_modules/scheduler') || id.includes('react-router')) return 'react';
           return undefined;

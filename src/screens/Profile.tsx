@@ -1,3 +1,4 @@
+import { TITLES } from '../lib/catalog';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
@@ -128,9 +129,19 @@ export function Profile() {
           </h1>
           <div className="muted" style={{ fontSize: 14 }}>
             @{member.nickname}
-            {member.role !== 'member' && (
-              <span className="tag" style={{ marginLeft: 8, background: 'var(--ink)', color: '#fff' }}>
-                {member.role === 'admin' ? 'Admin' : 'Team lead'}
+          </div>
+          <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+            <span className="tag" style={{ background: TITLES[member.title].bg, color: TITLES[member.title].fg }}>
+              {TITLES[member.title].label}
+            </span>
+            {member.team && (
+              <span className="tag" style={{ background: 'var(--sand-2)', color: 'var(--ink-soft)' }}>
+                {member.team}
+              </span>
+            )}
+            {member.role === 'admin' && (
+              <span className="tag" style={{ background: 'var(--ink)', color: '#fff' }}>
+                Admin
               </span>
             )}
           </div>

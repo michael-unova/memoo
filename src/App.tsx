@@ -34,12 +34,15 @@ const StoryViewer = lazy(() => import('./screens/StoryViewer').then((m) => ({ de
 const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/albums(\/[^/]+)?$/, /^\/games$/, /^\/ideas(\/[^/]+)?$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/, /^\/search$/, /^\/notifications$/];
 
 function Removed() {
-  const { logout } = useApp();
+  const { logout, me } = useApp();
+  const paused = me?.status === 'suspended';
   return (
     <main className="splash">
       <div className="center">
-        <h1 style={{ margin: 0, fontFamily: 'var(--display)' }}>You no longer have access</h1>
-        <p style={{ color: '#A9AEBB', margin: 0 }}>An admin removed this account from Memoo. Talk to your team if this is a mistake.</p>
+        <h1 style={{ margin: 0, fontFamily: 'var(--display)' }}>{paused ? 'Your access is paused' : 'You no longer have access'}</h1>
+        <p style={{ color: '#A9AEBB', margin: 0 }}>
+          {paused ? 'An admin suspended this account for now. Everything is kept. Talk to your team lead or admin to get access back.' : 'An admin removed this account from Memoo. Talk to your team if this is a mistake.'}
+        </p>
       </div>
       <button className="btn btn-lg btn-block" style={{ background: '#FFFDF9', color: '#1B1F2A', maxWidth: 420 }} onClick={logout}>
         Sign out

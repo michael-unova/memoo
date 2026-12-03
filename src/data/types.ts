@@ -1,6 +1,8 @@
 import type { EventKind, Mood, PostType, ReactionKind } from '../lib/catalog';
 
 export type Role = 'member' | 'lead' | 'admin';
+import type { TitleKey } from '../lib/catalog';
+export type { TitleKey };
 
 export interface Member {
   uid: string;
@@ -10,7 +12,12 @@ export interface Member {
   photoURL: string | null;
   bio: string;
   role: Role;
-  status: 'active' | 'removed';
+  /** Job at work, set by admins (Agent, Team Lead, Sup...). */
+  title: TitleKey;
+  /** Team or campaign, set by admins. */
+  team: string;
+  status: 'active' | 'suspended' | 'removed';
+  statusReason: string;
   mood: Mood | null;
   createdAt: number | null;
 }

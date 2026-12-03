@@ -89,3 +89,23 @@ export function topReactions(counts: Partial<Record<ReactionKind, number>>, max 
     .slice(0, max)
     .map(([k]) => k);
 }
+
+/* Jobs at work. Admins set them in Team admin. */
+export type TitleKey = 'agent' | 'teamlead' | 'sup' | 'cdp' | 'manager' | 'trainer' | 'quality' | 'wfm' | 'hr' | 'it' | 'other';
+export const TITLE_ORDER: TitleKey[] = ['agent', 'teamlead', 'sup', 'cdp', 'manager', 'trainer', 'quality', 'wfm', 'hr', 'it', 'other'];
+export const TITLES: Record<TitleKey, { label: string; bg: string; fg: string; access: 'member' | 'lead' }> = {
+  agent: { label: 'Agent', bg: '#EEE9E1', fg: '#3A3F4B', access: 'member' },
+  teamlead: { label: 'Team Lead', bg: '#D7EFE8', fg: '#0A5E4D', access: 'lead' },
+  sup: { label: 'Sup', bg: '#DCE8F5', fg: '#1E4E79', access: 'lead' },
+  cdp: { label: 'Chef de Projet', bg: '#E8E1F7', fg: '#4C2F99', access: 'lead' },
+  manager: { label: 'Manager', bg: '#FDE7D3', fg: '#9A3412', access: 'lead' },
+  trainer: { label: 'Trainer', bg: '#FDF3C7', fg: '#7A5A00', access: 'member' },
+  quality: { label: 'Quality', bg: '#FCE7F3', fg: '#9D174D', access: 'member' },
+  wfm: { label: 'WFM', bg: '#E0F2FE', fg: '#075985', access: 'member' },
+  hr: { label: 'HR', bg: '#FCE7F3', fg: '#831843', access: 'lead' },
+  it: { label: 'IT', bg: '#E2E8F0', fg: '#1E293B', access: 'member' },
+  other: { label: 'Other', bg: '#EEE9E1', fg: '#3A3F4B', access: 'member' },
+};
+export function isTitle(v: unknown): v is TitleKey {
+  return typeof v === 'string' && (TITLE_ORDER as string[]).includes(v);
+}

@@ -7,7 +7,7 @@ import { ListSkeleton } from '../components/Loader';
 import { BackButton, Empty } from '../components/ui';
 import { loadSearchIndex, type SearchIndex } from '../data/search';
 import { IDEA_FIELDS } from '../data/ideas';
-import { POST_TYPES } from '../lib/catalog';
+import { POST_TYPES, TITLES } from '../lib/catalog';
 import { highlight, matches } from '../lib/search';
 import { shortTime } from '../lib/time';
 
@@ -76,7 +76,7 @@ export function Search() {
   const results = useMemo(() => {
     if (term.length < 1) return null;
     return {
-      people: members.filter((m) => matches(`${m.preferredName} ${m.nickname} ${m.bio}`, term)).slice(0, 20),
+      people: members.filter((m) => matches(`${m.preferredName} ${m.nickname} ${m.bio} ${m.team} ${TITLES[m.title].label}`, term)).slice(0, 20),
       posts: (index?.posts ?? []).filter((p) => matches(p.text, term)).slice(0, 30),
       albums: (index?.albums ?? []).filter((a) => matches(a.title, term)).slice(0, 20),
       ideas: (index?.ideas ?? []).filter((i) => matches(`${i.title} ${i.details}`, term)).slice(0, 20),
@@ -158,7 +158,8 @@ export function Search() {
                       <Mark text={m.preferredName} q={term} />
                     </div>
                     <div className="sub">
-                      @<Mark text={m.nickname} q={term} />
+                      @<Mark text={m.nickname} q={term} /> · {TITLES[m.title].label}
+                      {m.team ? ` · ${m.team}` : ''}
                     </div>
                   </div>
                 </Link>

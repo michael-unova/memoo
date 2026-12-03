@@ -436,3 +436,5 @@ export const onGameUpdated = onDocumentUpdated('games/{gameId}', async (event) =
     await award(String(after.state.carton), POINTS.lotoCarton, true);
   }
 });
+
+export { adminUser } from './admin';

@@ -77,6 +77,12 @@ service cloud.firestore {
     }
 
     // Proof that a new member entered the right invite code. Never readable by others.
+    // Record of admin actions, written by the adminUser Cloud Function.
+    match /adminLog/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /joins/{uid} {
       allow read: if signedIn() && (me() == uid || isAdmin());
       allow create: if signedIn() && me() == uid
@@ -126,10 +132,7 @@ service cloud.firestore {
         && (!changed().hasAny(['handleLower'])
             || getAfter(/databases/$(database)/documents/handles/$(request.resource.data.handleLower)).data.uid == uid);
 
-      allow update: if isAdmin() && me() != uid
-        && changed().hasOnly(['role', 'status'])
-        && request.resource.data.role in ['member', 'lead', 'admin']
-        && request.resource.data.status in ['active', 'removed'];
+      // Admin changes (roles, jobs, nicknames, suspending, removing) go through the adminUser Cloud Function.
 
       allow delete: if false;
 
