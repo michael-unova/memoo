@@ -3,7 +3,7 @@ import { db } from '../firebase';
 import { EVENT_KIND_ORDER, type EventKind } from '../lib/catalog';
 import type { CalendarEvent } from './types';
 import { str } from './util';
-import { DEFAULT_CONFIG, MAX_PRESETS, scheduleOps, type Preset, type ScheduleConfig } from '../lib/schedule';
+import { DEFAULT_CONFIG, MAX_PRESETS, scheduleOps, type NewScheduleEvent, type Preset, type ScheduleConfig } from '../lib/schedule';
 
 export function watchEvents(
   uid: string,
@@ -96,16 +96,20 @@ export async function saveScheduleConfig(uid: string, c: ScheduleConfig): Promis
   });
 }
 
-/** Gives each day exactly one schedule (or none). Personal and team events stay. */
-export async function setSchedule(uid: string, days: string[], preset: Preset | null, existing: CalendarEvent[], visibility: 'everyone' | 'me' = 'everyone'): Promise<void> {
-  const ops = scheduleOps(days, preset, existing);
+/** Deletes and creates schedule entries in batches. */
+export async function applyScheduleOps(uid: string, ops: { remove: string[]; add: NewScheduleEvent[] }, visibility: 'everyone' | 'me' = 'everyone'): Promise<void> {
   const writes = [...ops.remove.map((id) => ({ type: 'del' as const, id })), ...ops.add.map((e) => ({ type: 'add' as const, e }))];
   for (let i = 0; i < writes.length; i += 450) {
     const batch = writeBatch(db);
     for (const w of writes.slice(i, i + 450)) {
       if (w.type === 'del') batch.delete(doc(db, 'users', uid, 'events', w.id));
-      else batch.set(doc(collection(db, 'users', uid, 'events')), { ...w.e, visibility, createdAt: serverTimestamp() });
+      else batch.set(doc(collection(db, 'users', uid, 'events')), { ...w.e, title: w.e.title.slice(0, 80) || 'Shift', visibility, createdAt: serverTimestamp() });
     }
     await batch.commit();
   }
+}
+
+/** Gives each day exactly one schedule (or none). Personal and team events stay. */
+export async function setSchedule(uid: string, days: string[], preset: Preset | null, existing: CalendarEvent[]): Promise<void> {
+  await applyScheduleOps(uid, scheduleOps(days, preset, existing));
 }

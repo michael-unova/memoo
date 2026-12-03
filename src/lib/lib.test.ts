@@ -206,3 +206,38 @@ describe('easy calendar', () => {
     expect(plan.get('off')).toEqual(['2026-12-26', '2026-12-27']);
   });
 });
+
+import { copyWeekOps, weekDays, weekPlan, weekStart, workStatus } from './schedule';
+
+describe('week calendar', () => {
+  it('starts weeks on Sunday', () => {
+    expect(weekDays(weekStart(new Date(2026, 11, 3)))).toEqual(['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']);
+    expect(weekDays(weekStart(new Date(2026, 11, 6)))[0]).toBe('2026-12-06');
+  });
+  it('copies last week day by day and replaces the old schedule', () => {
+    const ev = [
+      { id: 'a', date: '2026-11-29', kind: 'off' as const, title: 'Day off', start: '', end: '' },
+      { id: 'b', date: '2026-11-30', kind: 'shift' as const, title: 'Shift', start: '13:00', end: '22:00' },
+      { id: 'c', date: '2026-12-07', kind: 'leave' as const, title: 'Leave', start: '', end: '' },
+      { id: 'd', date: '2026-12-07', kind: 'personal' as const, title: 'Dentist', start: '', end: '' },
+    ];
+    const ops = copyWeekOps(ev, new Date(2026, 10, 29), new Date(2026, 11, 6));
+    expect(ops.remove).toEqual(['c']);
+    expect(ops.add.map((e) => [e.date, e.kind, e.start])).toEqual([
+      ['2026-12-06', 'off', ''],
+      ['2026-12-07', 'shift', '13:00'],
+    ]);
+  });
+  it('builds a week from hours and days off', () => {
+    const plan = weekPlan(new Date(2026, 11, 6), { start: '13:00', end: '22:00', label: 'Shift' }, [true, false, false, true, false, false, false]);
+    expect(plan.filter((p) => p.kind === 'off').map((p) => p.date)).toEqual(['2026-12-06', '2026-12-09']);
+    expect(plan.filter((p) => p.kind === 'shift')).toHaveLength(5);
+  });
+  it('says if someone is working now', () => {
+    const s = { kind: 'shift' as const, start: '07:00', end: '16:00' };
+    expect(workStatus(s, new Date(2026, 11, 3, 10, 0))).toBe('Working now · until 16:00');
+    expect(workStatus(s, new Date(2026, 11, 3, 6, 0))).toBe('Starts at 07:00 today');
+    expect(workStatus(s, new Date(2026, 11, 3, 17, 0))).toBe('Finished at 16:00 today');
+    expect(workStatus({ kind: 'off', start: '', end: '' }, new Date())).toBe('Day off today');
+  });
+});

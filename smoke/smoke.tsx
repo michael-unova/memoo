@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Suspense, lazy } from 'react';
 import { AppStateContext, type AppState } from '../src/AppContext';
 import { BottomNav } from '../src/components/BottomNav';
+import { DialogProvider } from '../src/components/Dialog';
 import '../src/styles.css';
 import type { Member } from '../src/data/types';
 
@@ -34,6 +35,7 @@ const S = screens[name];
 document.getElementById('boot')?.remove();
 createRoot(document.getElementById('root')!).render(
   <AppStateContext.Provider value={state}>
+    <DialogProvider>
     <MemoryRouter initialEntries={['/']}>
       <div className="app">
         <Suspense fallback={<div>loading</div>}>
@@ -42,5 +44,6 @@ createRoot(document.getElementById('root')!).render(
         <BottomNav />
       </div>
     </MemoryRouter>
+    </DialogProvider>
   </AppStateContext.Provider>,
 );

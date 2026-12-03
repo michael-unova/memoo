@@ -67,6 +67,10 @@ export function Feed() {
         <div className="grow">
           <Wordmark size={28} />
         </div>
+        <button className="btn btn-primary" onClick={() => setComposing(true)} style={{ height: 44, padding: '0 14px 0 10px', borderRadius: 22, gap: 4, fontSize: 14 }}>
+          <Icon name="plus" size={20} stroke={2.6} />
+          Post
+        </button>
         <Link to="/search" className="icon-btn" aria-label="Search">
           <Icon name="search" size={20} />
         </Link>
@@ -137,7 +141,7 @@ export function Feed() {
             </>
           )}
           {posts && posts.length === 0 && (
-            <Empty title={filter ? `No ${POST_TYPES[filter].label.toLowerCase()} posts yet` : 'Nothing here yet'}>Tap + to write the first post.</Empty>
+            <Empty title={filter ? `No ${POST_TYPES[filter].label.toLowerCase()} posts yet` : 'Nothing here yet'}>Tap Post to write the first one.</Empty>
           )}
           {posts?.map((p) => <PostCard key={p.id} post={p} />)}
           {posts && posts.length >= max && (
@@ -148,9 +152,6 @@ export function Feed() {
         </div>
       </PullToRefresh>
 
-      <button className="fab" aria-label="New post" onClick={() => setComposing(true)}>
-        <Icon name="plus" size={28} stroke={2.4} />
-      </button>
       <NewPostSheet open={composing} onClose={() => setComposing(false)} />
       <NewStorySheet open={newStory} onClose={() => setNewStory(false)} />
 
