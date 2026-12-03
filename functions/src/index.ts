@@ -8,7 +8,8 @@ import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWrit
 import { logger } from 'firebase-functions';
 
 // Keep this region the same as your Firestore database location.
-setGlobalOptions({ region: 'europe-west1', maxInstances: 10 });
+// Small team app: light machines and few instances keep us far below the project's CPU quota.
+setGlobalOptions({ region: 'europe-west1', maxInstances: 3, cpu: 'gcf_gen1', memory: '256MiB' });
 
 initializeApp();
 const db = getFirestore();
