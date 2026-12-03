@@ -10,6 +10,24 @@ export const MAX_IMAGE_EDGE = 1600;
 export const MAX_GIF_BYTES = 8 * 1024 * 1024;
 export const MAX_INPUT_BYTES = 40 * 1024 * 1024;
 
+/** Part of a photo to keep, as fractions (0 to 1) of its width and height. */
+export interface Crop {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Visible part of a photo of ratio `imageRatio` inside a frame of ratio `frameRatio`, zoomed and centred on (cx, cy). */
+export function cropFor(imageRatio: number, frameRatio: number, zoom: number, cx: number, cy: number): Crop {
+  const z = Math.max(1, zoom);
+  const w = Math.min(1, frameRatio / imageRatio) / z;
+  const h = Math.min(1, imageRatio / frameRatio) / z;
+  const x = Math.min(Math.max(cx - w / 2, 0), 1 - w);
+  const y = Math.min(Math.max(cy - h / 2, 0), 1 - h);
+  return { x, y, w, h };
+}
+
 
 /** Target size keeping the aspect ratio, never upscaling. */
 export function fitWithin(width: number, height: number, max = MAX_IMAGE_EDGE): { width: number; height: number } {
@@ -145,12 +163,13 @@ async function encode(canvas: HTMLCanvasElement, size: { width: number; height: 
  * Accepts any photo the phone gives us (JPEG, PNG, WebP, AVIF, HEIC/HEIF, GIF, BMP, TIFF, DNG, SVG...)
  * and returns a compressed WebP or JPEG no larger than MAX_IMAGE_EDGE. Small GIFs stay animated.
  */
-export async function prepareImage(file: File | Blob): Promise<PreparedImage> {
+export async function prepareImage(file: File | Blob, crop?: Crop | null): Promise<PreparedImage> {
   if (file.size === 0) throw new Error('This photo is empty. Try another one.');
   if (file.size > MAX_INPUT_BYTES) throw new Error('This photo is too large (max 40 MB)');
   const kind = await sniff(file as File);
+  const fullCrop = !crop || (crop.w >= 0.999 && crop.h >= 0.999);
 
-  if (kind === 'gif' && file.size <= MAX_GIF_BYTES) {
+  if (kind === 'gif' && file.size <= MAX_GIF_BYTES && fullCrop) {
     const d = await decode(file);
     const out = { blob: file, width: d.width, height: d.height, contentType: 'image/gif', ext: 'gif' };
     d.close();
@@ -158,7 +177,11 @@ export async function prepareImage(file: File | Blob): Promise<PreparedImage> {
   }
 
   const decoded = await decode(file);
-  const size = fitWithin(decoded.width, decoded.height);
+  const sx = fullCrop ? 0 : Math.round(crop.x * decoded.width);
+  const sy = fullCrop ? 0 : Math.round(crop.y * decoded.height);
+  const sw = fullCrop ? decoded.width : Math.max(1, Math.min(decoded.width - sx, Math.round(crop.w * decoded.width)));
+  const sh = fullCrop ? decoded.height : Math.max(1, Math.min(decoded.height - sy, Math.round(crop.h * decoded.height)));
+  const size = fitWithin(sw, sh);
   const canvas = document.createElement('canvas');
   canvas.width = size.width;
   canvas.height = size.height;
@@ -170,9 +193,34 @@ export async function prepareImage(file: File | Blob): Promise<PreparedImage> {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, size.width, size.height);
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(decoded.source, 0, 0, size.width, size.height);
+  ctx.drawImage(decoded.source, sx, sy, sw, sh, 0, 0, size.width, size.height);
   decoded.close();
   return encode(canvas, size);
+}
+
+/** A light preview any browser can show (HEIC and TIFF included), for the photo editor. */
+export async function makePreview(file: File): Promise<{ url: string; width: number; height: number }> {
+  if (file.size === 0) throw new Error('This photo is empty. Try another one.');
+  if (file.size > MAX_INPUT_BYTES) throw new Error('This photo is too large (max 40 MB)');
+  const d = await decode(file);
+  const size = fitWithin(d.width, d.height, 1280);
+  const canvas = document.createElement('canvas');
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    d.close();
+    throw new Error('Could not process the photo');
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size.width, size.height);
+  ctx.drawImage(d.source, 0, 0, size.width, size.height);
+  const width = d.width;
+  const height = d.height;
+  d.close();
+  const blob = await toBlob(canvas, 'image/jpeg', 0.8);
+  if (!blob) throw new Error('Could not process the photo');
+  return { url: URL.createObjectURL(blob), width, height };
 }
 
 /** Square avatar, 512 px, center crop. */

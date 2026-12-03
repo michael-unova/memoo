@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useAsk } from '../components/Dialog';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -15,6 +16,7 @@ export function PostDetail() {
   const me = useMe();
   const { memberById, members, toast } = useApp();
   const nav = useNavigate();
+  const ask = useAsk();
   const [post, setPost] = useState<Post | null | undefined>(undefined);
   const [seen, setSeen] = useState<SeenEntry[]>([]);
   const [comments, setComments] = useState<Comment[]>([]);
@@ -64,7 +66,7 @@ export function PostDetail() {
   };
 
   const remove = async () => {
-    if (!window.confirm('Delete this post for everyone?')) return;
+    if (!(await ask('Delete this post?', 'Delete', 'It disappears for everyone, with its photos, reactions and comments.'))) return;
     try {
       await deletePost(post);
       toast('Post deleted');

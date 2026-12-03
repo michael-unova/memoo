@@ -3,6 +3,8 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AppProvider, useApp } from './AppContext';
 import { BottomNav } from './components/BottomNav';
 import { hideBootSplash } from './components/BootSplash';
+import { DialogProvider } from './components/Dialog';
+import { SwipeTabs } from './components/SwipeTabs';
 import { Spinner } from './components/ui';
 import { configMissing } from './firebase';
 import { Feed } from './screens/Feed';
@@ -25,9 +27,11 @@ const Ideas = lazy(() => import('./screens/Ideas').then((m) => ({ default: m.Ide
 const IdeaDetail = lazy(() => import('./screens/Ideas').then((m) => ({ default: m.IdeaDetail })));
 const Games = lazy(() => import('./screens/Games').then((m) => ({ default: m.Games })));
 const GameRoom = lazy(() => import('./screens/GameRoom').then((m) => ({ default: m.GameRoom })));
+const Search = lazy(() => import('./screens/Search').then((m) => ({ default: m.Search })));
+const Notifications = lazy(() => import('./screens/Notifications').then((m) => ({ default: m.Notifications })));
 const StoryViewer = lazy(() => import('./screens/StoryViewer').then((m) => ({ default: m.StoryViewer })));
 
-const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/albums(\/[^/]+)?$/, /^\/games$/, /^\/ideas(\/[^/]+)?$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/];
+const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/albums(\/[^/]+)?$/, /^\/games$/, /^\/ideas(\/[^/]+)?$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/, /^\/search$/, /^\/notifications$/];
 
 function Removed() {
   const { logout } = useApp();
@@ -62,6 +66,7 @@ function Shell() {
 
   return (
     <div className="app">
+      <SwipeTabs>
       <Suspense fallback={<Spinner />}>
         <Routes>
           <Route path="/" element={<Feed />} />
@@ -83,9 +88,12 @@ function Shell() {
           <Route path="/games" element={<Games />} />
           <Route path="/games/:id" element={<GameRoom />} />
           <Route path="/stories/:uid" element={<StoryViewer />} />
+          <Route path="/search" element={<Search />} />
+          <Route path="/notifications" element={<Notifications />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
+      </SwipeTabs>
       {showNav && <BottomNav />}
     </div>
   );
@@ -110,7 +118,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <AppProvider>
-        <Shell />
+        <DialogProvider>
+          <Shell />
+        </DialogProvider>
       </AppProvider>
     </BrowserRouter>
   );

@@ -4,9 +4,9 @@ import { db, storage } from '../firebase';
 import { prepareImage, randomName } from '../lib/media';
 import { toImages } from './posts';
 import type { Album, AlbumPhoto } from './types';
-import { ms, str, uploadBlob } from './util';
+import { ms, str, uploadResumable } from './util';
 
-function toAlbum(id: string, x: Record<string, unknown>): Album {
+export function toAlbum(id: string, x: Record<string, unknown>): Album {
   return {
     id,
     title: str(x.title, 'Album'),
@@ -76,7 +76,7 @@ export async function addAlbumPhotos(albumId: string, uid: string, files: File[]
     try {
       const img = await prepareImage(files[i]);
       const path = `albums/${albumId}/${uid}/${randomName(img.ext)}`;
-      const url = await uploadBlob(path, img.blob, img.contentType);
+      const url = await uploadResumable(path, img.blob, img.contentType);
       await addDoc(collection(db, 'albums', albumId, 'photos'), {
         image: { url, path, width: img.width, height: img.height },
         uploadedBy: uid,

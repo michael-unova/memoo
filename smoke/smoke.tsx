@@ -12,7 +12,7 @@ const state: AppState = {
   user: { uid: 'me', email: 'me@example.com' } as AppState['user'],
   authReady: true, me, profileReady: true, members: [me, fanja],
   memberById: (u) => [me, fanja].find((m) => m.uid === u),
-  conversations: [], unreadChats: 1, toast: (t) => console.log('toast', t), logout: async () => undefined,
+  conversations: [], unreadChats: 1, notes: [{ id: 'n1', type: 'urgent', actorId: 'fanja', text: 'Fanja posted an Urgent: Systems update at 13:00', link: '/', image: null, read: false, createdAt: Date.now() - 120000 }, { id: 'n2', type: 'reaction', actorId: 'fanja', text: 'Fanja reacted \u2764\uFE0F to your post', link: '/', image: null, read: true, createdAt: Date.now() - 86400000 }], unreadNotes: 1, toast: (t) => console.log('toast', t), logout: async () => undefined,
 };
 const screens: Record<string, React.LazyExoticComponent<() => JSX.Element>> = {
   feed: lazy(() => import('../src/screens/Feed').then((m) => ({ default: m.Feed }))),
@@ -23,6 +23,9 @@ const screens: Record<string, React.LazyExoticComponent<() => JSX.Element>> = {
   ideas: lazy(() => import('../src/screens/Ideas').then((m) => ({ default: m.Ideas }))),
   humeur: lazy(() => import('../src/screens/Humeur').then((m) => ({ default: m.Humeur }))),
   about: lazy(() => import('../src/screens/About').then((m) => ({ default: m.About }))),
+  notifications: lazy(() => import('../src/screens/Notifications').then((m) => ({ default: m.Notifications }))),
+  search: lazy(() => import('../src/screens/Search').then((m) => ({ default: m.Search }))),
+  editor: lazy(() => import('./editor').then((m) => ({ default: m.EditorSmoke }))),
   admin: lazy(() => import('../src/screens/Admin').then((m) => ({ default: m.Admin }))),
 };
 const name = new URLSearchParams(location.search).get('s') ?? 'feed';

@@ -5,7 +5,7 @@ import { prepareImage, randomName } from '../lib/media';
 import { toImages } from './posts';
 import { toMusic } from './sounds';
 import type { MusicRef, Story } from './types';
-import { ms, str, uploadBlob } from './util';
+import { ms, str, uploadResumable } from './util';
 
 export const STORY_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -42,7 +42,7 @@ export function watchStories(cb: (list: Story[]) => void, onError?: (e: Error) =
 export async function createStory(uid: string, file: File, caption: string, music: MusicRef | null): Promise<void> {
   const img = await prepareImage(file);
   const path = `stories/${uid}/${randomName(img.ext)}`;
-  const url = await uploadBlob(path, img.blob, img.contentType);
+  const url = await uploadResumable(path, img.blob, img.contentType);
   await addDoc(collection(db, 'stories'), {
     authorId: uid,
     image: { url, path, width: img.width, height: img.height },

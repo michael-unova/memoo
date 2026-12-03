@@ -1,8 +1,9 @@
-import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp, where, type QueryConstraint } from 'firebase/firestore';
+import { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, where, writeBatch, type QueryConstraint } from 'firebase/firestore';
 import { db } from '../firebase';
 import { EVENT_KIND_ORDER, type EventKind } from '../lib/catalog';
 import type { CalendarEvent } from './types';
 import { str } from './util';
+import { DEFAULT_CONFIG, MAX_PRESETS, scheduleOps, type Preset, type ScheduleConfig } from '../lib/schedule';
 
 export function watchEvents(
   uid: string,
@@ -53,4 +54,58 @@ export async function addEvent(uid: string, e: Omit<CalendarEvent, 'id'>): Promi
 
 export async function deleteEvent(uid: string, id: string): Promise<void> {
   await deleteDoc(doc(db, 'users', uid, 'events', id));
+}
+
+const TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+function toPreset(v: unknown): Preset | null {
+  if (!v || typeof v !== 'object') return null;
+  const x = v as Record<string, unknown>;
+  const kind = x.kind === 'shift' || x.kind === 'off' || x.kind === 'leave' ? x.kind : null;
+  if (!kind || typeof x.id !== 'string' || typeof x.label !== 'string') return null;
+  const start = typeof x.start === 'string' && TIME.test(x.start) ? x.start : '';
+  const end = typeof x.end === 'string' && TIME.test(x.end) ? x.end : '';
+  if (kind === 'shift' && (!start || !end)) return null;
+  return { id: x.id, label: x.label.slice(0, 30), kind, start, end };
+}
+
+/** My presets and usual week. Falls back to the defaults until the person saves their own. */
+export function watchScheduleConfig(uid: string, cb: (c: ScheduleConfig) => void): () => void {
+  return onSnapshot(
+    doc(db, 'users', uid, 'calendarConfig', 'main'),
+    (snap) => {
+      const x = snap.data();
+      if (!x) return cb(DEFAULT_CONFIG);
+      const presets = (Array.isArray(x.presets) ? x.presets : []).map(toPreset).filter((p): p is Preset => !!p).slice(0, MAX_PRESETS);
+      const ids = new Set(presets.map((p) => p.id));
+      const week = Array.from({ length: 7 }, (_, i) => {
+        const v = Array.isArray(x.week) ? x.week[i] : null;
+        return typeof v === 'string' && ids.has(v) ? v : null;
+      });
+      cb(presets.length ? { presets, week } : DEFAULT_CONFIG);
+    },
+    () => cb(DEFAULT_CONFIG),
+  );
+}
+
+export async function saveScheduleConfig(uid: string, c: ScheduleConfig): Promise<void> {
+  await setDoc(doc(db, 'users', uid, 'calendarConfig', 'main'), {
+    presets: c.presets.slice(0, MAX_PRESETS).map((p) => ({ id: p.id, label: p.label.trim().slice(0, 30) || 'Shift', kind: p.kind, start: p.kind === 'shift' ? p.start : '', end: p.kind === 'shift' ? p.end : '' })),
+    week: c.week.slice(0, 7),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/** Gives each day exactly one schedule (or none). Personal and team events stay. */
+export async function setSchedule(uid: string, days: string[], preset: Preset | null, existing: CalendarEvent[], visibility: 'everyone' | 'me' = 'everyone'): Promise<void> {
+  const ops = scheduleOps(days, preset, existing);
+  const writes = [...ops.remove.map((id) => ({ type: 'del' as const, id })), ...ops.add.map((e) => ({ type: 'add' as const, e }))];
+  for (let i = 0; i < writes.length; i += 450) {
+    const batch = writeBatch(db);
+    for (const w of writes.slice(i, i + 450)) {
+      if (w.type === 'del') batch.delete(doc(db, 'users', uid, 'events', w.id));
+      else batch.set(doc(collection(db, 'users', uid, 'events')), { ...w.e, visibility, createdAt: serverTimestamp() });
+    }
+    await batch.commit();
+  }
 }

@@ -6,6 +6,7 @@ import { watchMyConversations, markDelivered } from './data/chat';
 import { startPresence } from './data/presence';
 import { disablePush, refreshPush } from './data/push';
 import { isUnread } from './lib/status';
+import { watchNotifications, type Note } from './data/notifications';
 import type { Conversation, Member } from './data/types';
 
 interface AppState {
@@ -17,6 +18,8 @@ interface AppState {
   memberById: (uid: string) => Member | undefined;
   conversations: Conversation[];
   unreadChats: number;
+  notes: Note[];
+  unreadNotes: number;
   toast: (text: string) => void;
   logout: () => Promise<void>;
 }
@@ -33,6 +36,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [profileReady, setProfileReady] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [notes, setNotes] = useState<Note[]>([]);
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -82,6 +86,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return watchMyConversations(user.uid, setConversations);
   }, [active, user]);
 
+  useEffect(() => {
+    if (!active || !user) return;
+    return watchNotifications(user.uid, setNotes, () => setNotes([]));
+  }, [active, user]);
+
   // Delivered: as soon as this device receives a newer message, tell the sender.
   useEffect(() => {
     if (!user) return;
@@ -103,6 +112,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         : 0,
     [conversations, user],
   );
+
+  const unreadNotes = useMemo(() => notes.filter((n) => !n.read).length, [notes]);
 
   const toast = useCallback((text: string) => {
     setToastText(text);
@@ -129,6 +140,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     memberById,
     conversations,
     unreadChats,
+    notes,
+    unreadNotes,
     toast,
     logout,
   };

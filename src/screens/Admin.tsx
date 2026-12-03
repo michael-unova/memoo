@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { ChoiceField } from '../components/Pickers';
+import { useAsk } from '../components/Dialog';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
 import { BackButton, Empty } from '../components/ui';
@@ -15,6 +17,7 @@ export function Admin() {
   const { members, toast } = useApp();
   const [code, setCode] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const ask = useAsk();
   const [song, setSong] = useState<File | null>(null);
   const [songTitle, setSongTitle] = useState('');
   const [songArtist, setSongArtist] = useState('');
@@ -116,27 +119,17 @@ export function Admin() {
                 <span className="small muted">You</span>
               ) : (
                 <>
-                  <label className="sr-only" htmlFor={`role-${m.uid}`}>
-                    Role of {m.preferredName}
-                  </label>
-                  <select
-                    id={`role-${m.uid}`}
-                    className="select"
-                    style={{ width: 'auto', height: 38, fontSize: 13, padding: '0 8px' }}
+                  <ChoiceField
+                    label={`Role of ${m.preferredName}`}
                     value={m.role}
-                    onChange={(e) => setRole(m.uid, e.target.value as Role).catch((err) => toast(errorText(err)))}
-                  >
-                    {(Object.keys(ROLE_LABEL) as Role[]).map((r) => (
-                      <option key={r} value={r}>
-                        {ROLE_LABEL[r]}
-                      </option>
-                    ))}
-                  </select>
+                    options={(Object.keys(ROLE_LABEL) as Role[]).map((r) => ({ value: r, label: ROLE_LABEL[r] }))}
+                    onChange={(r) => setRole(m.uid, r).catch((err) => toast(errorText(err)))}
+                  />
                   <button
                     className="btn btn-danger"
                     style={{ height: 38, padding: '0 10px', fontSize: 13 }}
-                    onClick={() => {
-                      if (window.confirm(`Remove ${m.preferredName} from Memoo? They will lose access right away.`)) {
+                    onClick={async () => {
+                      if (await ask(`Remove ${m.preferredName}?`, 'Remove', 'They lose access to Memoo right away.')) {
                         removeMember(m.uid)
                           .then(() => toast(`${m.preferredName} was removed`))
                           .catch((err) => toast(errorText(err)));

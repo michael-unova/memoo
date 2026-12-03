@@ -21,7 +21,7 @@ import { prepareImage, randomName } from '../lib/media';
 import type { VoiceResult } from '../lib/voice';
 import { toImages, toVoice } from './posts';
 import type { Conversation, LastMessage, Message, MessageKind } from './types';
-import { ms, msMap, str, strArr, uploadBlob } from './util';
+import { ms, msMap, str, strArr, uploadResumable } from './util';
 
 function toConversation(id: string, d: DocumentData): Conversation {
   const lm = d.lastMessage as Record<string, unknown> | undefined;
@@ -91,7 +91,7 @@ export async function createGroup(me: string, name: string, members: string[], p
   let photoURL: string | null = null;
   if (photo) {
     const img = await prepareImage(photo);
-    photoURL = await uploadBlob(`groups/${id}/${randomName(img.ext)}`, img.blob, img.contentType);
+    photoURL = await uploadResumable(`groups/${id}/${randomName(img.ext)}`, img.blob, img.contentType);
   }
   const all = Array.from(new Set([me, ...members]));
   const batch = writeBatch(db);
@@ -207,13 +207,13 @@ export function sendText(id: string, me: string, text: string): Promise<void> {
 export async function sendImage(id: string, me: string, file: File, caption: string): Promise<void> {
   const img = await prepareImage(file);
   const path = `chats/${id}/${me}/${randomName(img.ext)}`;
-  const url = await uploadBlob(path, img.blob, img.contentType);
+  const url = await uploadResumable(path, img.blob, img.contentType);
   await send(id, me, { image: { url, path, width: img.width, height: img.height } }, 'image', caption.trim().slice(0, 1000));
 }
 
 export async function sendVoice(id: string, me: string, v: VoiceResult): Promise<void> {
   const path = `chats/${id}/${me}/${randomName(v.ext)}`;
-  const url = await uploadBlob(path, v.blob, v.contentType);
+  const url = await uploadResumable(path, v.blob, v.contentType);
   await send(id, me, { voice: { url, path, seconds: Math.round(v.seconds * 10) / 10, contentType: v.contentType, peaks: v.peaks } }, 'voice', '');
 }
 

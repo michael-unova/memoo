@@ -1,66 +1,74 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { DateField } from './Pickers';
 import { PHOTO_ACCEPT } from '../lib/media';
 import { useNavigate } from 'react-router-dom';
 import { Sheet } from './ui';
 import { Icon } from './Icon';
 import { Avatar } from './Avatar';
-import { useApp, useMe } from '../AppContext';
+import { useMe } from '../AppContext';
 import { useRecorder } from '../hooks/useRecorder';
 import { POST_TYPES, POST_TYPE_ORDER, type PostType } from '../lib/catalog';
 import { duration, isoDate } from '../lib/time';
 import type { VoiceResult } from '../lib/voice';
-import { MAX_POST_IMAGES, createPost } from '../data/posts';
+import { MAX_POST_IMAGES } from '../data/posts';
+import { queuePost } from '../data/uploads';
+import { PhotoEditor, loadPhotos, photoCrop, type Aspect, type EditablePhoto } from './PhotoEditor';
 import { MusicPicker } from './Music';
 import { Bubbles } from './Loader';
 import { parseMusicLink } from '../lib/links';
 import type { MusicRef } from '../data/types';
-import { errorText } from '../data/util';
 
 export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const me = useMe();
-  const { toast } = useApp();
   const nav = useNavigate();
   const [type, setType] = useState<PostType>('info');
   const [text, setText] = useState('');
-  const [files, setFiles] = useState<File[]>([]);
+  const [photos, setPhotos] = useState<EditablePhoto[]>([]);
+  const [aspect, setAspect] = useState<Aspect>('portrait');
+  const [editing, setEditing] = useState(false);
+  const [loadingPhotos, setLoadingPhotos] = useState(false);
   const [voice, setVoice] = useState<VoiceResult | null>(null);
   const [eventDate, setEventDate] = useState(isoDate(new Date()));
   const [music, setMusic] = useState<MusicRef | null>(null);
   const [musicLink, setMusicLink] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const recorder = useRecorder(setError);
   const canUrgent = me.role === 'lead' || me.role === 'admin';
   const types = POST_TYPE_ORDER.filter((t) => t !== 'urgent' || canUrgent);
 
-  const previews = useMemo(() => files.map((f) => URL.createObjectURL(f)), [files]);
-  useEffect(() => () => previews.forEach((u) => URL.revokeObjectURL(u)), [previews]);
-
-  const reset = () => {
+  const reset = (keep?: string) => {
+    photos.forEach((p) => p.preview !== keep && URL.revokeObjectURL(p.preview));
     setType('info');
     setText('');
-    setFiles([]);
+    setPhotos([]);
+    setAspect('portrait');
+    setEditing(false);
     setVoice(null);
     setMusic(null);
     setMusicLink(null);
     setError(null);
-    setBusy(null);
     recorder.cancel();
   };
 
   const close = () => {
-    if (busy) return;
     reset();
     onClose();
   };
 
-  const pick = (list: FileList | null) => {
-    if (!list) return;
-    const next = [...files, ...Array.from(list)].slice(0, MAX_POST_IMAGES);
-    if (files.length + list.length > MAX_POST_IMAGES) setError(`Up to ${MAX_POST_IMAGES} photos per post`);
-    setFiles(next);
+  const addFiles = async (list: File[]) => {
+    const room = MAX_POST_IMAGES - photos.length;
+    if (room <= 0) return setError(`Up to ${MAX_POST_IMAGES} photos per post`);
+    if (list.length > room) setError(`Up to ${MAX_POST_IMAGES} photos per post`);
+    setLoadingPhotos(true);
+    const { photos: added, failed } = await loadPhotos(list.slice(0, room));
+    setLoadingPhotos(false);
+    if (failed) setError(failed === 1 ? 'One photo could not be opened. Try a JPG, PNG, HEIC or screenshot.' : `${failed} photos could not be opened.`);
+    if (added.length) {
+      setPhotos((prev) => [...prev, ...added].slice(0, MAX_POST_IMAGES));
+      setEditing(true);
+    }
   };
 
   const toggleRecord = async () => {
@@ -76,23 +84,22 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
     }
   };
 
-  const submit = async () => {
+  const submit = () => {
     setError(null);
-    if (!text.trim() && files.length === 0 && !voice && !musicLink) {
+    if (!text.trim() && photos.length === 0 && !voice && !musicLink) {
       setError('Write something, add a photo, a voice note or a song');
       return;
     }
-    try {
-      await createPost(me.uid, { type, text, files, voice, music, musicLink, eventDate: POST_TYPES[type].dated ? eventDate : null }, setBusy);
-      reset();
-      onClose();
-      toast('Posted');
-      nav('/');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (e) {
-      setBusy(null);
-      setError(errorText(e));
-    }
+    const thumb = photos[0]?.preview ?? null;
+    queuePost(
+      me.uid,
+      { type, text, photos: photos.map((p) => ({ file: p.file, crop: photoCrop(p, aspect) })), voice, music, musicLink, eventDate: POST_TYPES[type].dated ? eventDate : null },
+      thumb,
+    );
+    reset(thumb ?? undefined);
+    onClose();
+    nav('/');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
@@ -139,27 +146,46 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
         />
 
         {POST_TYPES[type].dated && (
-          <div className="field">
-            <label htmlFor="post-date">{type === 'dresscode' ? 'Which day?' : 'Event date'}</label>
-            <input id="post-date" type="date" className="input" value={eventDate} onChange={(e) => setEventDate(e.target.value)} />
-          </div>
+          <DateField id="post-date" label={type === 'dresscode' ? 'Which day?' : 'Event date'} value={eventDate} onChange={(v) => setEventDate(v ?? isoDate(new Date()))} />
         )}
 
-        {previews.length > 0 && (
-          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-            {previews.map((u, i) => (
-              <div key={u} style={{ position: 'relative', width: 76, height: 76 }}>
-                <img src={u} alt="" style={{ width: 76, height: 76, objectFit: 'cover', borderRadius: 12 }} />
-                <button
-                  className="icon-btn"
-                  aria-label="Remove photo"
-                  style={{ position: 'absolute', top: -8, right: -8, width: 28, height: 28, background: 'var(--ink)', color: '#fff' }}
-                  onClick={() => setFiles(files.filter((_, j) => j !== i))}
-                >
-                  <Icon name="close" size={14} />
-                </button>
-              </div>
-            ))}
+        {photos.length > 0 && (
+          <div className="row" style={{ gap: 8, overflowX: 'auto', paddingTop: 8 }} data-noswipe>
+            {photos.map((p, i) => {
+              const c = photoCrop(p, aspect);
+              const box = aspect === 'square' ? 84 : 76;
+              const h = aspect === 'portrait' ? 95 : aspect === 'square' ? 84 : Math.round(76 / (p.width / p.height));
+              return (
+                <div key={p.id} style={{ position: 'relative', flexShrink: 0 }}>
+                  <button onClick={() => setEditing(true)} aria-label={`Edit photo ${i + 1}`} style={{ width: box, height: Math.min(h, 120), padding: 0, border: 0, borderRadius: 12, overflow: 'hidden', background: 'var(--sand-2)', display: 'block' }}>
+                    <img
+                      src={p.preview}
+                      alt=""
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: c ? `${(c.x / Math.max(0.0001, 1 - c.w)) * 100}% ${(c.y / Math.max(0.0001, 1 - c.h)) * 100}%` : 'center', transform: c && p.zoom > 1 ? `scale(${p.zoom})` : undefined }}
+                    />
+                  </button>
+                  <button
+                    className="icon-btn"
+                    aria-label={`Remove photo ${i + 1}`}
+                    style={{ position: 'absolute', top: -8, right: -8, width: 28, height: 28, background: 'var(--ink)', color: '#fff' }}
+                    onClick={() => {
+                      URL.revokeObjectURL(p.preview);
+                      setPhotos(photos.filter((x) => x.id !== p.id));
+                    }}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </div>
+              );
+            })}
+            <button className="btn btn-soft" style={{ height: 40, flexShrink: 0, alignSelf: 'center' }} onClick={() => setEditing(true)}>
+              <Icon name="crop" size={16} /> Edit
+            </button>
+          </div>
+        )}
+        {loadingPhotos && (
+          <div className="row small muted" style={{ gap: 8 }}>
+            <Bubbles size={26} /> Opening photos
           </div>
         )}
 
@@ -188,7 +214,13 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
             <span className="grow ellipsis" style={{ fontWeight: 600 }}>
               {music.title}
               {music.artist ? ` · ${music.artist}` : ''}
+              <span style={{ display: 'block', fontWeight: 400, fontSize: 12 }}>
+                Plays {duration(music.start)} to {duration(music.end)}
+              </span>
             </span>
+            <button className="btn btn-ghost" style={{ height: 34 }} onClick={() => setPicking(true)}>
+              Change
+            </button>
             <button className="btn btn-ghost" style={{ height: 34 }} onClick={() => setMusic(null)}>
               Remove
             </button>
@@ -203,7 +235,7 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
             </button>
           </div>
         )}
-        {files.length > 0 && !music && <div className="hint">Tip: add a song to your photos with the music button.</div>}
+        {photos.length > 0 && !music && <div className="hint">Tip: add a song to your photos with the music button.</div>}
 
         {error && <div className="error-text">{error}</div>}
 
@@ -215,33 +247,47 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
             multiple
             hidden
             onChange={(e) => {
-              pick(e.target.files);
+              const list = Array.from(e.target.files ?? []);
               e.target.value = '';
+              if (list.length) void addFiles(list);
             }}
           />
-          <button className="icon-btn soft" aria-label="Add photos" onClick={() => fileInput.current?.click()} disabled={!!busy}>
+          <button className="icon-btn soft" aria-label="Add photos" onClick={() => fileInput.current?.click()} disabled={loadingPhotos || photos.length >= MAX_POST_IMAGES}>
             <Icon name="image" />
           </button>
           <button
             className="icon-btn soft"
             aria-label={recorder.recording ? 'Stop recording' : 'Record a voice note'}
             onClick={toggleRecord}
-            disabled={!!busy || !!voice}
+            disabled={!!voice}
             style={recorder.recording ? { background: 'var(--clay)', color: '#fff' } : { color: 'var(--clay)' }}
           >
             <Icon name={recorder.recording ? 'check' : 'mic'} />
           </button>
-          <button className="icon-btn soft" aria-label="Add a song" onClick={() => setPicking(true)} disabled={!!busy} style={{ color: 'var(--clay)' }}>
+          <button className="icon-btn soft" aria-label="Add a song" onClick={() => setPicking(true)} style={{ color: 'var(--clay)' }}>
             <Icon name="music" />
           </button>
-          <span className="grow small muted ellipsis">{busy ?? ''}</span>
-          <button className="btn btn-primary" onClick={submit} disabled={!!busy || recorder.recording}>
-            {busy ? <Bubbles size={30} a="#fff" b="#FDE7D3" /> : 'Post'}
+          <span className="grow" />
+          <button className="btn btn-primary" onClick={submit} disabled={loadingPhotos || recorder.recording}>
+            Post
           </button>
         </div>
         {!canUrgent && <div className="hint">Only team leads can mark a post as Urgent.</div>}
       </div>
       <MusicPicker open={picking} onClose={() => setPicking(false)} onPick={setMusic} onLink={setMusicLink} />
+      {editing && photos.length > 0 && (
+        <PhotoEditor
+          photos={photos}
+          aspect={aspect}
+          max={MAX_POST_IMAGES}
+          onChange={(next, a) => {
+            setPhotos(next);
+            setAspect(a);
+          }}
+          onAdd={addFiles}
+          onClose={() => setEditing(false)}
+        />
+      )}
     </Sheet>
   );
 }

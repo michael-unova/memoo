@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useAsk } from '../components/Dialog';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -19,6 +20,7 @@ export function StoryViewer() {
   const { memberById, toast } = useApp();
   const nav = useNavigate();
   const { byAuthor, stories } = useStories();
+  const ask = useAsk();
   const list = byAuthor.get(uid) ?? [];
   const [index, setIndex] = useState(0);
   const [progress, setProgress] = useState(0);
@@ -115,7 +117,7 @@ export function StoryViewer() {
                 aria-label="Delete story"
                 onClick={async () => {
                   setPaused(true);
-                  if (!window.confirm('Delete this story?')) return setPaused(false);
+                  if (!(await ask('Delete this story?', 'Delete'))) return setPaused(false);
                   try {
                     await deleteStory(story);
                     nav(-1);

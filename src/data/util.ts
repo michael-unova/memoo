@@ -1,5 +1,5 @@
 import { Timestamp } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { getDownloadURL, ref, uploadBytes, uploadBytesResumable } from 'firebase/storage';
 import { storage } from '../firebase';
 
 export function ms(v: unknown): number | null {
@@ -31,6 +31,26 @@ export async function uploadBlob(path: string, blob: Blob, contentType: string):
   const r = ref(storage, path);
   await uploadBytes(r, blob, { contentType, cacheControl: 'public, max-age=31536000' });
   return getDownloadURL(r);
+}
+
+/** Upload with progress (0 to 1) and automatic retries on network errors. */
+export async function uploadResumable(path: string, blob: Blob, contentType: string, onProgress?: (p: number) => void, tries = 4): Promise<string> {
+  const r = ref(storage, path);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const task = uploadBytesResumable(r, blob, { contentType, cacheControl: 'public, max-age=31536000' });
+        task.on('state_changed', (snap) => onProgress?.(snap.totalBytes ? snap.bytesTransferred / snap.totalBytes : 0), reject, () => resolve());
+      });
+      return await getDownloadURL(r);
+    } catch (err) {
+      const code = (err as { code?: string }).code ?? '';
+      const fatal = code === 'storage/unauthorized' || code === 'storage/canceled' || code === 'storage/invalid-argument';
+      if (fatal || attempt >= tries) throw err;
+      await new Promise((res) => setTimeout(res, 1500 * attempt * attempt));
+      onProgress?.(0);
+    }
+  }
 }
 
 export function errorText(err: unknown): string {

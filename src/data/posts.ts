@@ -17,12 +17,12 @@ import {
 import { deleteObject, ref } from 'firebase/storage';
 import { db, storage } from '../firebase';
 import { REACTIONS, isPostType, type PostType, type ReactionKind } from '../lib/catalog';
-import { prepareImage, randomName } from '../lib/media';
+import { prepareImage, randomName, type Crop } from '../lib/media';
 import type { VoiceResult } from '../lib/voice';
 import type { Comment, ImageRef, MusicRef, Post, SeenEntry, VoiceRef } from './types';
 import { toMusic } from './sounds';
 import { parseMusicLink } from '../lib/links';
-import { ms, str, strArr, uploadBlob } from './util';
+import { ms, str, strArr, uploadResumable } from './util';
 
 export function toImages(v: unknown): ImageRef[] {
   if (!Array.isArray(v)) return [];
@@ -45,7 +45,7 @@ export function toVoice(v: unknown): VoiceRef | null {
   };
 }
 
-function toPost(id: string, d: DocumentData): Post {
+export function toPost(id: string, d: DocumentData): Post {
   const counts: Post['reactionCounts'] = {};
   const rc = (d.reactionCounts ?? {}) as Record<string, unknown>;
   for (const k of REACTIONS) if (typeof rc[k] === 'number' && (rc[k] as number) > 0) counts[k] = rc[k] as number;
@@ -86,10 +86,15 @@ export function watchPost(id: string, cb: (p: Post | null) => void, onError?: (e
   );
 }
 
+export interface PhotoInput {
+  file: File;
+  crop: Crop | null;
+}
+
 export interface NewPost {
   type: PostType;
   text: string;
-  files: File[];
+  photos: PhotoInput[];
   voice: VoiceResult | null;
   music: MusicRef | null;
   musicLink: string | null;
@@ -98,23 +103,27 @@ export interface NewPost {
 
 export const MAX_POST_IMAGES = 10;
 
-export async function createPost(uid: string, p: NewPost, onProgress?: (label: string) => void): Promise<string> {
+/** Creates a post. onProgress gets a label and the overall progress from 0 to 1. */
+export async function createPost(uid: string, p: NewPost, onProgress?: (label: string, value: number) => void): Promise<string> {
   const images: ImageRef[] = [];
-  for (let i = 0; i < Math.min(p.files.length, MAX_POST_IMAGES); i++) {
-    onProgress?.(`Uploading photo ${i + 1} of ${Math.min(p.files.length, MAX_POST_IMAGES)}`);
-    const img = await prepareImage(p.files[i]);
+  const photos = p.photos.slice(0, MAX_POST_IMAGES);
+  const steps = photos.length + (p.voice ? 1 : 0) + 1;
+  for (let i = 0; i < photos.length; i++) {
+    const label = photos.length > 1 ? `Uploading photo ${i + 1} of ${photos.length}` : 'Uploading photo';
+    onProgress?.(label, i / steps);
+    const img = await prepareImage(photos[i].file, photos[i].crop);
     const path = `posts/${uid}/${randomName(img.ext)}`;
-    const url = await uploadBlob(path, img.blob, img.contentType);
+    const url = await uploadResumable(path, img.blob, img.contentType, (f) => onProgress?.(label, (i + f) / steps));
     images.push({ url, path, width: img.width, height: img.height });
   }
   let voice: VoiceRef | null = null;
   if (p.voice) {
-    onProgress?.('Uploading voice note');
+    onProgress?.('Uploading voice note', photos.length / steps);
     const path = `posts/${uid}/${randomName(p.voice.ext)}`;
-    const url = await uploadBlob(path, p.voice.blob, p.voice.contentType);
+    const url = await uploadResumable(path, p.voice.blob, p.voice.contentType);
     voice = { url, path, seconds: Math.round(p.voice.seconds * 10) / 10, contentType: p.voice.contentType, peaks: p.voice.peaks };
   }
-  onProgress?.('Posting');
+  onProgress?.('Posting', (steps - 1) / steps);
   const created = await addDoc(collection(db, 'posts'), {
     authorId: uid,
     type: p.type,

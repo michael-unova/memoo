@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useAsk } from '../components/Dialog';
 import { useParams } from 'react-router-dom';
 import { Chess, type Square } from 'chess.js';
 import { useApp, useMe } from '../AppContext';
@@ -65,6 +66,7 @@ function ChessView({ game }: { game: Game }) {
   const now = useNow();
   const [selected, setSelected] = useState<Square | null>(null);
   const [promo, setPromo] = useState<{ from: Square; to: Square } | null>(null);
+  const ask = useAsk();
   const s = game.state;
   const chess = useMemo(() => new Chess(String(s.fen)), [s.fen]);
   const white = String(s.white ?? '');
@@ -159,7 +161,7 @@ function ChessView({ game }: { game: Game }) {
               Claim win on time
             </button>
           ) : (
-            <button className="btn grow" style={{ background: 'var(--ink-2)', color: '#F87171' }} onClick={() => window.confirm('Resign this game?') && chessResign(game.id, me.uid).catch((e) => toast(errorText(e)))}>
+            <button className="btn grow" style={{ background: 'var(--ink-2)', color: '#F87171' }} onClick={async () => (await ask('Resign this game?', 'Resign', 'Your opponent wins the game.')) && chessResign(game.id, me.uid).catch((e) => toast(errorText(e)))}>
               Resign
             </button>
           )}
@@ -389,6 +391,7 @@ export function GameRoom() {
   const { memberById, members, toast } = useApp();
   const [game, setGame] = useState<Game | null | undefined>(undefined);
   const [inviting, setInviting] = useState(false);
+  const ask = useAsk();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => watchGame(id, setGame, () => setGame(null)), [id]);
@@ -498,7 +501,7 @@ export function GameRoom() {
           </div>
         )}
         {game.status === 'playing' && inGame && game.type === 'loto' && (
-          <button className="btn" style={{ background: 'transparent', color: '#F87171', border: '1px solid #3A4152' }} onClick={() => window.confirm('Leave this loto game?') && act(() => leaveGame(game.id, me.uid))}>
+          <button className="btn" style={{ background: 'transparent', color: '#F87171', border: '1px solid #3A4152' }} onClick={async () => (await ask('Leave this loto game?', 'Leave')) && act(() => leaveGame(game.id, me.uid))}>
             Leave game
           </button>
         )}

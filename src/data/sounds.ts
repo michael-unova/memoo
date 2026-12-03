@@ -2,17 +2,18 @@ import { addDoc, collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, 
 import { deleteObject, ref } from 'firebase/storage';
 import { db, storage } from '../firebase';
 import { randomName } from '../lib/media';
+import { clampClip, clipEnd, DEFAULT_CLIP } from '../lib/clip';
 import type { MusicRef, Sound } from './types';
 import { ms, str, uploadBlob } from './util';
 
 export const MAX_SONG_BYTES = 15 * 1024 * 1024;
-export const CLIP_SECONDS = 30;
 
 export function toMusic(v: unknown): MusicRef | null {
   if (!v || typeof v !== 'object') return null;
   const x = v as Record<string, unknown>;
   if (typeof x.url !== 'string' || typeof x.soundId !== 'string') return null;
-  return { soundId: x.soundId, title: str(x.title, 'Song'), artist: str(x.artist), url: x.url, start: Number(x.start) || 0 };
+  const start = Math.max(0, Number(x.start) || 0);
+  return { soundId: x.soundId, title: str(x.title, 'Song'), artist: str(x.artist), url: x.url, start, end: clipEnd(start, Number(x.end)) };
 }
 
 export function watchSounds(cb: (list: Sound[]) => void, onError?: (e: Error) => void): () => void {
@@ -92,6 +93,7 @@ export async function deleteSound(s: Sound): Promise<void> {
   await deleteObject(ref(storage, s.path)).catch(() => undefined);
 }
 
-export function musicFromSound(s: Sound, start = 0): MusicRef {
-  return { soundId: s.id, title: s.title, artist: s.artist, url: s.url, start: Math.max(0, Math.min(start, Math.max(0, s.seconds - 5))) };
+export function musicFromSound(s: Sound, start = 0, end = start + DEFAULT_CLIP): MusicRef {
+  const part = clampClip(start, end, s.seconds, 'both');
+  return { soundId: s.id, title: s.title, artist: s.artist, url: s.url, start: part.start, end: part.end };
 }

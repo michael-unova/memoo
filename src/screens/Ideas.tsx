@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { DateField } from '../components/Pickers';
+import { useAsk } from '../components/Dialog';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -197,10 +199,7 @@ export function Ideas() {
             <label htmlFor="idea-details">More details (optional)</label>
             <textarea id="idea-details" className="textarea" maxLength={2000} rows={3} value={details} onChange={(e) => setDetails(e.target.value)} />
           </div>
-          <div className="field">
-            <label htmlFor="idea-close">Voting closes on (optional)</label>
-            <input id="idea-close" className="input" type="date" min={isoDate(new Date())} value={closes} onChange={(e) => setCloses(e.target.value)} />
-          </div>
+          <DateField id="idea-close" label="Voting closes on (optional)" placeholder="No closing date" optional min={isoDate(new Date())} value={closes || null} onChange={(v) => setCloses(v ?? '')} />
           <button className="btn btn-primary btn-lg btn-block" onClick={submit} disabled={busy}>
             {busy ? <Bubbles size={30} a="#fff" b="#FDE7D3" /> : 'Share idea'}
           </button>
@@ -216,6 +215,7 @@ export function IdeaDetail() {
   const { memberById, toast } = useApp();
   const nav = useNavigate();
   const [idea, setIdea] = useState<Idea | null | undefined>(undefined);
+  const ask = useAsk();
   const [comments, setComments] = useState<Comment[]>([]);
   const [text, setText] = useState('');
 
@@ -259,7 +259,7 @@ export function IdeaDetail() {
             className="icon-btn"
             aria-label="Delete idea"
             onClick={async () => {
-              if (!window.confirm('Delete this idea?')) return;
+              if (!(await ask('Delete this idea?', 'Delete', 'Its votes and comments are removed too.'))) return;
               try {
                 await deleteIdea(idea.id);
                 nav('/ideas', { replace: true });

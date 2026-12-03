@@ -13,7 +13,7 @@ setGlobalOptions({ region: 'europe-west1', maxInstances: 10 });
 initializeApp();
 const db = getFirestore();
 
-const REACTIONS = ['like', 'love', 'haha', 'thanks'];
+const REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'thanks'];
 const TYPE_LABEL: Record<string, string> = { info: 'Info', event: 'Event', dresscode: 'Dress code', urgent: 'URGENT' };
 
 interface PushMessage {
@@ -56,6 +56,42 @@ async function push(uids: string[], msg: PushMessage): Promise<void> {
   }
 }
 
+
+/* In-app notifications (the bell), written next to each push */
+type NoteType = 'post' | 'urgent' | 'mention' | 'reaction' | 'comment' | 'game' | 'album' | 'idea';
+
+interface Note {
+  type: NoteType;
+  actorId: string;
+  text: string;
+  link: string;
+  image?: string | null;
+}
+
+/** Writes one notification per person. With an id, it replaces the previous one (to group reactions). */
+async function notify(uids: string[], note: Note, id?: string): Promise<void> {
+  const targets = Array.from(new Set(uids.filter((u) => u && u !== note.actorId)));
+  for (let i = 0; i < targets.length; i += 400) {
+    const batch = db.batch();
+    for (const uid of targets.slice(i, i + 400)) {
+      const col = db.collection('users').doc(uid).collection('notifications');
+      const ref = id ? col.doc(id) : col.doc();
+      batch.set(ref, { ...note, image: note.image ?? null, read: false, createdAt: FieldValue.serverTimestamp() });
+    }
+    await batch.commit();
+  }
+}
+
+/** uids of the people mentioned with @nickname in a text. */
+async function mentioned(text: string): Promise<string[]> {
+  const handles = Array.from(new Set((text.match(/@([a-z0-9._]{3,20})/gi) ?? []).map((h) => h.slice(1).toLowerCase())));
+  if (handles.length === 0) return [];
+  const snaps = await Promise.all(handles.slice(0, 20).map((h) => db.collection('handles').doc(h).get()));
+  return snaps.map((s) => s.get('uid')).filter((u): u is string => typeof u === 'string');
+}
+
+const EMOJI: Record<string, string> = { like: '\u{1F44D}', love: '❤️', haha: '\u{1F602}', wow: '\u{1F62E}', sad: '\u{1F622}', thanks: '\u{1F64F}' };
+
 async function nameOf(uid: string): Promise<string> {
   const snap = await db.collection('users').doc(uid).get();
   const n = snap.get('preferredName');
@@ -87,7 +123,7 @@ export const onMessageCreated = onDocumentCreated('conversations/{cid}/messages/
   });
 });
 
-/* Push: new post */
+/* New post: push and bell for everyone, a mention for people tagged with @nickname */
 export const onPostCreated = onDocumentCreated('posts/{postId}', async (event) => {
   const post = event.data?.data();
   if (!post) return;
@@ -97,10 +133,16 @@ export const onPostCreated = onDocumentCreated('posts/{postId}', async (event) =
   const authorName = await nameOf(author);
   const type = String(post.type ?? 'info');
   const text = clip(String(post.text ?? '')) || (Array.isArray(post.images) && post.images.length ? 'Shared a photo' : post.voice ? 'Shared a voice note' : 'New post');
+  const link = `/post/${event.params.postId}`;
+  const image = Array.isArray(post.images) && post.images[0]?.url ? String(post.images[0].url) : null;
+  const tagged = new Set(await mentioned(String(post.text ?? '')));
+  const others = recipients.filter((u) => !tagged.has(u));
+  await notify([...tagged], { type: 'mention', actorId: author, text: `${authorName} mentioned you: ${text}`, link, image }, `post_${event.params.postId}`);
+  await notify(others, { type: type === 'urgent' ? 'urgent' : 'post', actorId: author, text: type === 'info' ? `${authorName} posted: ${text}` : `${authorName} posted ${type === 'urgent' ? 'an Urgent' : `a ${TYPE_LABEL[type] ?? 'post'}`}: ${text}`, link, image }, `post_${event.params.postId}`);
   await push(recipients, {
     title: type === 'info' ? authorName : `${TYPE_LABEL[type] ?? 'Post'} · ${authorName}`,
     body: text,
-    link: `/post/${event.params.postId}`,
+    link,
     tag: `post-${event.params.postId}`,
     urgent: type === 'urgent',
   });
@@ -120,7 +162,7 @@ export const onSeenCreated = onDocumentCreated('posts/{postId}/seen/{uid}', asyn
   });
 });
 
-/* Counters: reactions */
+/* Counters: reactions, and one grouped notification for the author */
 export const onReactionWritten = onDocumentWritten('posts/{postId}/reactions/{uid}', async (event) => {
   const before = event.data?.before.exists ? String(event.data.before.get('kind')) : null;
   const after = event.data?.after.exists ? String(event.data.after.get('kind')) : null;
@@ -129,28 +171,48 @@ export const onReactionWritten = onDocumentWritten('posts/{postId}/reactions/{ui
   if (before && REACTIONS.includes(before)) update[`reactionCounts.${before}`] = FieldValue.increment(-1);
   if (after && REACTIONS.includes(after)) update[`reactionCounts.${after}`] = FieldValue.increment(1);
   if (Object.keys(update).length === 0) return;
+  const ref = db.collection('posts').doc(event.params.postId);
   try {
-    await db.collection('posts').doc(event.params.postId).update(update);
+    await ref.update(update);
   } catch (err) {
     logger.info('Post gone, reaction ignored', { postId: event.params.postId, err: String(err) });
+    return;
   }
+  if (!after || before) return; // only new reactions notify
+  const post = await ref.get();
+  const author = String(post.get('authorId') ?? '');
+  if (!author || author === event.params.uid) return;
+  const counts = (post.get('reactionCounts') ?? {}) as Record<string, number>;
+  const total = Object.values(counts).reduce((a, b) => a + (Number(b) || 0), 0);
+  const name = await nameOf(event.params.uid);
+  const image = Array.isArray(post.get('images')) && post.get('images')[0]?.url ? String(post.get('images')[0].url) : null;
+  await notify(
+    [author],
+    { type: 'reaction', actorId: event.params.uid, text: `${name}${total > 1 ? ` and ${total - 1} other${total > 2 ? 's' : ''}` : ''} reacted ${EMOJI[after] ?? ''} to your post`, link: `/post/${event.params.postId}`, image },
+    `reaction_${event.params.postId}`,
+  );
 });
 
-/* Counters: comments, plus a push to the post author */
+/* Counters: comments, plus a push and a bell for the post author and anyone @mentioned */
 export const onCommentCreated = onDocumentCreated('posts/{postId}/comments/{commentId}', async (event) => {
   const c = event.data?.data();
   const postRef = db.collection('posts').doc(event.params.postId);
   const post = await postRef.get();
   if (!post.exists || !c) return;
   await postRef.update({ commentCount: FieldValue.increment(1) });
+  const actor = String(c.authorId);
   const author = String(post.get('authorId'));
-  if (author && author !== c.authorId) {
-    await push([author], {
-      title: `${await nameOf(String(c.authorId))} commented`,
-      body: clip(String(c.text ?? '')),
-      link: `/post/${event.params.postId}`,
-      tag: `comments-${event.params.postId}`,
-    });
+  const name = await nameOf(actor);
+  const body = clip(String(c.text ?? ''));
+  const link = `/post/${event.params.postId}`;
+  const tagged = (await mentioned(String(c.text ?? ''))).filter((u) => u !== author);
+  if (author && author !== actor) {
+    await notify([author], { type: 'comment', actorId: actor, text: `${name} commented: ${body}`, link });
+    await push([author], { title: `${name} commented`, body, link, tag: `comments-${event.params.postId}` });
+  }
+  if (tagged.length) {
+    await notify(tagged, { type: 'mention', actorId: actor, text: `${name} mentioned you: ${body}`, link });
+    await push(tagged, { title: `${name} mentioned you`, body, link, tag: `mention-${event.params.commentId}` });
   }
 });
 
@@ -197,6 +259,20 @@ export const onAlbumPhotoCreated = onDocumentCreated('albums/{albumId}/photos/{p
       updatedAt: FieldValue.serverTimestamp(),
     });
   });
+});
+
+export const onAlbumPhotoNotify = onDocumentCreated('albums/{albumId}/photos/{photoId}', async (event) => {
+  const photo = event.data?.data();
+  if (!photo) return;
+  const album = await db.collection('albums').doc(event.params.albumId).get();
+  const owner = String(album.get('createdBy') ?? '');
+  const uploader = String(photo.uploadedBy ?? '');
+  if (!owner || owner === uploader) return;
+  await notify(
+    [owner],
+    { type: 'album', actorId: uploader, text: `${await nameOf(uploader)} added photos to ${album.get('title') ?? 'your album'}`, link: `/albums/${event.params.albumId}`, image: photo.image?.url ?? null },
+    `album_${event.params.albumId}_${uploader}`,
+  );
 });
 
 export const onAlbumPhotoDeleted = onDocumentDeleted('albums/{albumId}/photos/{photoId}', async (event) => {
@@ -246,6 +322,7 @@ export const onIdeaCommentCreated = onDocumentCreated('ideas/{ideaId}/comments/{
   await ref.update({ commentCount: FieldValue.increment(1) });
   const author = String(idea.get('authorId'));
   if (author && author !== c.authorId) {
+    await notify([author], { type: 'idea', actorId: String(c.authorId), text: `${await nameOf(String(c.authorId))} commented on your idea: ${clip(String(c.text ?? ''))}`, link: `/ideas/${event.params.ideaId}` });
     await push([author], {
       title: `${await nameOf(String(c.authorId))} commented on your idea`,
       body: clip(String(c.text ?? '')),
@@ -314,6 +391,7 @@ export const onGameCreated = onDocumentCreated('games/{gameId}', async (event) =
   if (!g) return;
   const invited: string[] = Array.isArray(g.invited) ? g.invited : [];
   if (invited.length === 0) return;
+  await notify(invited, { type: 'game', actorId: String(g.hostId), text: `${await nameOf(String(g.hostId))} invited you to play ${GAME_LABEL[g.type] ?? 'a game'}`, link: `/games/${event.params.gameId}` }, `game_${event.params.gameId}`);
   await push(invited, {
     title: `${await nameOf(String(g.hostId))} invites you to play`,
     body: `Join the ${GAME_LABEL[g.type] ?? 'game'} game now`,
@@ -330,6 +408,7 @@ export const onGameUpdated = onDocumentUpdated('games/{gameId}', async (event) =
   const oldInvited = new Set<string>(Array.isArray(before.invited) ? before.invited : []);
   const fresh = (Array.isArray(after.invited) ? (after.invited as string[]) : []).filter((u) => !oldInvited.has(u));
   if (fresh.length && after.status === 'waiting') {
+    await notify(fresh, { type: 'game', actorId: String(after.hostId), text: `${await nameOf(String(after.hostId))} invited you to play ${GAME_LABEL[after.type] ?? 'a game'}`, link: `/games/${event.params.gameId}` }, `game_${event.params.gameId}`);
     await push(fresh, {
       title: 'You are invited to play',
       body: `Join the ${GAME_LABEL[after.type] ?? 'game'} game now`,

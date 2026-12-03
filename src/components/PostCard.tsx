@@ -7,7 +7,8 @@ import { LinkEmbed, MusicBar } from './Music';
 import { Lightbox } from './ui';
 import { useApp } from '../AppContext';
 import { useSeenTracker } from '../hooks/useSeenTracker';
-import { POST_TYPES, REACTIONS, REACTION_LABEL, type ReactionKind } from '../lib/catalog';
+import { POST_TYPES, type ReactionKind } from '../lib/catalog';
+import { ReactionButton } from './Reactions';
 import { seenSummary } from '../lib/status';
 import { friendlyDate, shortTime } from '../lib/time';
 import { setReaction, watchMyReaction } from '../data/posts';
@@ -32,10 +33,9 @@ export function PostCard({ post, linkToDetail = true }: Props) {
 
   useEffect(() => (uid ? watchMyReaction(post.id, uid, setMine) : undefined), [post.id, uid]);
 
-  const react = async (k: ReactionKind) => {
-    const next = mine === k ? null : k;
-    setMine(next);
+  const react = async (next: ReactionKind | null) => {
     try {
+      setMine(next);
       await setReaction(post.id, uid, next);
     } catch (e) {
       setMine(mine);
@@ -61,7 +61,6 @@ export function PostCard({ post, linkToDetail = true }: Props) {
   };
 
   const seenNames = post.seenPreview.map((id) => memberById(id)?.preferredName).filter((n): n is string => !!n);
-  const total = Object.values(post.reactionCounts).reduce((a, b) => a + (b ?? 0), 0);
 
   return (
     <article ref={seenRef as React.RefObject<HTMLElement>} className="post" style={{ borderTopColor: post.type === 'info' ? 'transparent' : t.bar }}>
@@ -121,20 +120,12 @@ export function PostCard({ post, linkToDetail = true }: Props) {
       {post.voice && <VoicePlayer voice={post.voice} />}
       {post.musicLink && <LinkEmbed url={post.musicLink} />}
 
-      <div className="reaction-bar">
-        {REACTIONS.map((k) => (
-          <button key={k} className={`reaction${mine === k ? ' on' : ''}`} onClick={() => react(k)} aria-pressed={mine === k}>
-            {REACTION_LABEL[k]}
-            {post.reactionCounts[k] ? ` ${post.reactionCounts[k]}` : ''}
-          </button>
-        ))}
-      </div>
+      <ReactionButton mine={mine} counts={post.reactionCounts} onReact={react} />
 
       <Link to={`/post/${post.id}`} className="seen-line" style={{ textDecoration: 'none' }}>
         {post.seenPreview.length > 0 && <FaceStack members={post.seenPreview.map(memberById)} />}
         <span className="grow">{post.authorId === uid || post.seenCount > 0 ? seenSummary(seenNames, post.seenCount) : ''}</span>
         <span className="muted">
-          {total > 0 ? `${total} reactions · ` : ''}
           {post.commentCount} {post.commentCount === 1 ? 'comment' : 'comments'}
         </span>
       </Link>

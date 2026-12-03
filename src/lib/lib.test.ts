@@ -130,3 +130,79 @@ describe('photo format detection', () => {
     expect(sniffBytes(new Uint8Array([0xff, 0xd8, 0xff]), 'photo.jpg', 'image/jpeg')).toBe('other');
   });
 });
+
+describe('search helpers', () => {
+  it('ignores case and accents', async () => {
+    const { matches, highlight } = await import('./search');
+    expect(matches('Fête de Noël', 'fete noel')).toBe(true);
+    expect(matches('Christmas party', 'christmas dinner')).toBe(false);
+    expect(highlight('Secret Santa for Christmas', 'christmas').filter((p) => p.hit).map((p) => p.text)).toEqual(['Christmas']);
+  });
+});
+
+import { clampClip, clipEnd, parseClock } from './clip';
+
+describe('song part', () => {
+  it('reads clock text', () => {
+    expect(parseClock('1:02')).toBe(62);
+    expect(parseClock('2:00')).toBe(120);
+    expect(parseClock('75')).toBe(75);
+    expect(parseClock('1.30')).toBe(90);
+    expect(parseClock('1:75')).toBeNull();
+    expect(parseClock('abc')).toBeNull();
+  });
+  it('keeps parts between 5 and 60 seconds', () => {
+    expect(clampClip(62, 120, 200, 'end')).toEqual({ start: 62, end: 120 });
+    expect(clampClip(10, 100, 200, 'end')).toEqual({ start: 40, end: 100 });
+    expect(clampClip(10, 100, 200, 'start')).toEqual({ start: 10, end: 70 });
+    expect(clampClip(50, 52, 200, 'end')).toEqual({ start: 50, end: 55 });
+    expect(clampClip(190, 220, 200, 'both')).toEqual({ start: 170, end: 200 });
+    expect(clampClip(0, 30, 20, 'both')).toEqual({ start: 0, end: 20 });
+  });
+  it('falls back to 30 seconds for old songs', () => {
+    expect(clipEnd(12, undefined)).toBe(42);
+    expect(clipEnd(12, 200)).toBe(72);
+  });
+});
+
+import { cropFor } from './media';
+
+describe('photo crop', () => {
+  it('covers a 4:5 frame with a wide photo', () => {
+    const c = cropFor(1.5, 0.8, 1, 0.5, 0.5);
+    expect(c.h).toBeCloseTo(1);
+    expect(c.w).toBeCloseTo(0.8 / 1.5);
+    expect(c.x).toBeCloseTo((1 - 0.8 / 1.5) / 2);
+  });
+  it('zooms and stays inside the photo', () => {
+    const c = cropFor(1, 1, 2, 0.95, 0.05);
+    expect(c.w).toBeCloseTo(0.5);
+    expect(c.x).toBeCloseTo(0.5);
+    expect(c.y).toBeCloseTo(0);
+  });
+});
+
+import { DEFAULT_CONFIG, DEFAULT_PRESETS, fillMonthPlan, scheduleOps } from './schedule';
+
+describe('easy calendar', () => {
+  it('replaces the schedule of chosen days and keeps personal events', () => {
+    const existing = [
+      { id: 'a', date: '2026-12-07', kind: 'shift' as const },
+      { id: 'b', date: '2026-12-07', kind: 'personal' as const },
+      { id: 'c', date: '2026-12-09', kind: 'off' as const },
+    ];
+    const ops = scheduleOps(['2026-12-07', '2026-12-08'], DEFAULT_PRESETS[3], existing);
+    expect(ops.remove).toEqual(['a']);
+    expect(ops.add.map((e) => [e.date, e.kind, e.start])).toEqual([
+      ['2026-12-07', 'leave', ''],
+      ['2026-12-08', 'leave', ''],
+    ]);
+    expect(scheduleOps(['2026-12-09'], null, existing)).toEqual({ remove: ['c'], add: [] });
+  });
+  it('fills the empty days of a month with the usual week', () => {
+    // December 2026 starts on a Tuesday. From the 28th: Mon 28 to Thu 31.
+    const plan = fillMonthPlan(2026, 11, DEFAULT_CONFIG, [{ id: 'x', date: '2026-12-29', kind: 'off' }], '2026-12-26');
+    expect(plan.get('shift')).toEqual(['2026-12-28', '2026-12-30', '2026-12-31']);
+    expect(plan.get('off')).toEqual(['2026-12-26', '2026-12-27']);
+  });
+});

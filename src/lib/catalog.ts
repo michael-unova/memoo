@@ -50,22 +50,42 @@ export function moodStyle(m: Mood): { label: string; color: string; bg: string; 
   return { ...base, label: m.text || base.label };
 }
 
-export type EventKind = 'shift' | 'off' | 'event' | 'personal';
+export type EventKind = 'shift' | 'off' | 'leave' | 'event' | 'personal';
 
 export const EVENT_KINDS: Record<EventKind, { label: string; bg: string; fg: string; bar: string }> = {
   shift: { label: 'Shift', bg: '#D7EFE8', fg: '#0A5E4D', bar: '#0E7C66' },
   off: { label: 'Day off', bg: '#EEE9E1', fg: '#3A3F4B', bar: '#8A8E99' },
+  leave: { label: 'Leave', bg: '#FDF3C7', fg: '#7A5A00', bar: '#CA8A04' },
   event: { label: 'Team event', bg: '#E8E1F7', fg: '#4C2F99', bar: '#6D4BD1' },
   personal: { label: 'Personal', bg: '#FDE7D3', fg: '#9A3412', bar: '#C2410C' },
 };
 
-export const EVENT_KIND_ORDER: EventKind[] = ['shift', 'off', 'event', 'personal'];
+export const EVENT_KIND_ORDER: EventKind[] = ['shift', 'off', 'leave', 'event', 'personal'];
 
-export const REACTIONS = ['like', 'love', 'haha', 'thanks'] as const;
+export const REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'thanks'] as const;
 export type ReactionKind = (typeof REACTIONS)[number];
 export const REACTION_LABEL: Record<ReactionKind, string> = {
   like: 'Like',
   love: 'Love',
   haha: 'Haha',
+  wow: 'Wow',
+  sad: 'Sad',
   thanks: 'Thanks',
 };
+export const REACTION_EMOJI: Record<ReactionKind, string> = {
+  like: '\u{1F44D}',
+  love: '\u2764\uFE0F',
+  haha: '\u{1F602}',
+  wow: '\u{1F62E}',
+  sad: '\u{1F622}',
+  thanks: '\u{1F64F}',
+};
+
+/** The most used reactions first, for the little summary under a post. */
+export function topReactions(counts: Partial<Record<ReactionKind, number>>, max = 3): ReactionKind[] {
+  return (Object.entries(counts) as [ReactionKind, number][])
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, max)
+    .map(([k]) => k);
+}

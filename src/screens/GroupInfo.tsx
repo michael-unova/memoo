@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useAsk } from '../components/Dialog';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -13,6 +14,7 @@ export function GroupInfo() {
   const me = useMe();
   const { memberById, members, toast } = useApp();
   const nav = useNavigate();
+  const ask = useAsk();
   const [conv, setConv] = useState<Conversation | null | undefined>(undefined);
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
@@ -67,7 +69,7 @@ export function GroupInfo() {
   };
 
   const leave = async () => {
-    if (!window.confirm(`Leave "${conv.name}"?`)) return;
+    if (!(await ask(`Leave "${conv.name}"?`, 'Leave', 'You will stop getting its messages.'))) return;
     try {
       await leaveGroup(conv.id, me.uid);
       nav('/chats', { replace: true });

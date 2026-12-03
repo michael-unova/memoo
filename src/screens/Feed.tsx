@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
 import { Wordmark } from '../components/Logo';
+import { UploadBanner } from '../components/UploadBanner';
 import { Icon } from '../components/Icon';
 import { PostSkeleton } from '../components/Loader';
 import { NewPostSheet } from '../components/NewPostSheet';
@@ -31,7 +32,7 @@ function StoryBubble({ member, hasStory, seen, onClick, label, labelColor }: { m
 
 export function Feed() {
   const me = useMe();
-  const { members } = useApp();
+  const { members, unreadNotes } = useApp();
   const nav = useNavigate();
   const [filter, setFilter] = useState<PostType | null>(null);
   const [max, setMax] = useState(PAGE);
@@ -66,10 +67,15 @@ export function Feed() {
         <div className="grow">
           <Wordmark size={28} />
         </div>
-        <Link to="/about" className="icon-btn" aria-label="About Memoo">
-          <Icon name="info" size={20} />
+        <Link to="/search" className="icon-btn" aria-label="Search">
+          <Icon name="search" size={20} />
+        </Link>
+        <Link to="/notifications" className="icon-btn" aria-label={unreadNotes ? `Notifications, ${unreadNotes} new` : 'Notifications'} style={{ position: 'relative' }}>
+          <Icon name="bell" size={20} />
+          {unreadNotes > 0 && <span className="count-badge">{unreadNotes > 99 ? '99+' : unreadNotes}</span>}
         </Link>
       </header>
+      <UploadBanner />
 
       <PullToRefresh onRefresh={refresh}>
         <div className="stories" aria-label="Stories and humeur">

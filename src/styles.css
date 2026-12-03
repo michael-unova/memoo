@@ -263,3 +263,37 @@ img { display: block; max-width: 100%; }
 .nav-pill { width: 56px; height: 30px; border-radius: 15px; display: flex; align-items: center; justify-content: center; transition: background 0.2s; }
 .nav-item.active .nav-pill { background: var(--teal-soft); }
 .fade-in { animation: fade 0.25s ease-out; }
+
+/* App dialog */
+.dialog-backdrop { position: fixed; inset: 0; z-index: 90; background: rgba(27, 31, 42, 0.5); display: flex; align-items: center; justify-content: center; padding: 24px; animation: fade 0.15s ease-out; }
+.dialog { width: 100%; max-width: 380px; background: var(--paper); border-radius: 26px; padding: 24px 20px 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); animation: pop 0.18s ease-out; }
+.dialog-icon { width: 60px; height: 60px; border-radius: 30px; background: var(--teal-soft); color: var(--teal); display: flex; align-items: center; justify-content: center; }
+.dialog-title { font-family: var(--display); font-size: 21px; }
+.dialog-body { margin: 0; font-size: 14px; line-height: 1.45; color: var(--ink-soft); }
+.btn-danger-solid { background: #dc2626; color: #fff; }
+@keyframes pop { from { transform: scale(0.94); opacity: 0; } }
+
+/* Swipeable main screens */
+.swipe-in-left { animation: slideL 0.22s ease-out; }
+.swipe-in-right { animation: slideR 0.22s ease-out; }
+@keyframes slideL { from { transform: translateX(28%); opacity: 0.4; } }
+@keyframes slideR { from { transform: translateX(-28%); opacity: 0.4; } }
+
+/* Emoji reactions */
+.reaction-picker { position: absolute; left: 0; bottom: calc(100% + 8px); z-index: 15; display: flex; gap: 2px; padding: 8px 6px 6px; background: var(--paper); border-radius: 22px; box-shadow: 0 10px 28px rgba(27, 31, 42, 0.22); animation: pop 0.16s ease-out; }
+.reaction-choice { width: 50px; border: 0; background: transparent; border-radius: 14px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0; transition: transform 0.12s; }
+.reaction-choice .emoji { font-size: 28px; line-height: 1.1; transition: transform 0.12s; }
+.reaction-choice .name { font-size: 10px; font-weight: 600; color: var(--ink-soft); }
+.reaction-choice:hover .emoji, .reaction-choice:focus-visible .emoji { transform: scale(1.25) translateY(-3px); }
+.reaction-choice.on { background: var(--clay-soft); }
+.reaction-choice.on .name { color: var(--clay-dark); font-weight: 700; }
+.count-badge { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--clay); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 2px solid var(--sand); box-sizing: content-box; }
+.photo-editor { position: fixed; inset: 0; z-index: 70; background: #12101A; display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); animation: fade 0.15s ease-out; }
+.photo-grid { position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,0.35) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.35) 1px, transparent 1px); background-size: 33.333% 33.333%; background-position: -1px -1px; opacity: 0.6; }
+.editor-btn { background: rgba(255,255,255,0.12); color: #fff; height: 42px; font-size: 14px; gap: 6px; }
+.editor-btn:disabled { opacity: 0.35; }
+.upload-banner { display: flex; align-items: center; gap: 12px; margin: 8px 16px 0; padding: 10px 12px; border-radius: 16px; background: var(--paper); box-shadow: 0 2px 10px rgba(27,31,42,0.08); position: relative; overflow: hidden; }
+.upload-banner .bar { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--teal); transition: width 0.25s ease; }
+.cal-day.picked { box-shadow: inset 0 0 0 2.5px var(--teal); position: relative; }
+.cal-day.picked::after { content: ''; position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 4px; background: var(--teal); }
+.chip:disabled { opacity: 0.45; }

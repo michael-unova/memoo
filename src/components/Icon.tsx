@@ -38,6 +38,12 @@ const PATHS = {
   link: 'M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1',
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
+  search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',
+  volume: 'M11 5L6 9H3v6h3l5 4zM16 9a4 4 0 010 6M19 6a8 8 0 010 12',
+  mute: 'M11 5L6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6',
+  crop: 'M6 2v14a2 2 0 002 2h14M2 6h14a2 2 0 012 2v14',
+  rotate: 'M20 12a8 8 0 11-3-6.2M20 4v5h-5',
+  scissors: 'M6 9a3 3 0 100-6 3 3 0 000 6zM6 21a3 3 0 100-6 3 3 0 000 6zM20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12',
 } as const;
 
 export type IconName = keyof typeof PATHS;

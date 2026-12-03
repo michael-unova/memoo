@@ -36,6 +36,8 @@ export interface MusicRef {
   artist: string;
   url: string;
   start: number;
+  /** End of the chosen part in seconds (at most start + 60). */
+  end: number;
 }
 
 export interface Sound {

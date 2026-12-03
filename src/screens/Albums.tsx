@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { DateField } from '../components/Pickers';
+import { useAsk } from '../components/Dialog';
 import { PHOTO_ACCEPT } from '../lib/media';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
@@ -127,10 +129,7 @@ export function Albums() {
             <label htmlFor="album-title">Event name</label>
             <input id="album-title" className="input" maxLength={60} placeholder="Christmas 2026" value={title} onChange={(e) => setTitle(e.target.value)} />
           </div>
-          <div className="field">
-            <label htmlFor="album-date">Event date</label>
-            <input id="album-date" className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </div>
+          <DateField id="album-date" label="Event date" value={date || null} optional onChange={(v) => setDate(v ?? '')} />
           <button className="btn btn-primary btn-lg btn-block" onClick={create} disabled={busy}>
             {busy ? <Bubbles size={30} a="#fff" b="#FDE7D3" /> : 'Create album'}
           </button>
@@ -151,6 +150,7 @@ export function AlbumDetail() {
   const [photos, setPhotos] = useState<AlbumPhoto[]>([]);
   const [max, setMax] = useState(PAGE);
   const [open, setOpen] = useState<AlbumPhoto | null>(null);
+  const ask = useAsk();
   const [progress, setProgress] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -195,7 +195,7 @@ export function AlbumDetail() {
             className="icon-btn"
             aria-label="Delete album"
             onClick={async () => {
-              if (!window.confirm(`Delete "${album.title}" and all its photos?`)) return;
+              if (!(await ask(`Delete "${album.title}"?`, 'Delete', 'All its photos are deleted for everyone.'))) return;
               try {
                 await deleteAlbum(album.id);
                 nav('/albums', { replace: true });

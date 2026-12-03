@@ -18,7 +18,7 @@ export const IDEA_STATUS: Record<IdeaStatus, { label: string; bg: string; fg: st
   declined: { label: 'Not now', bg: '#FDE2E2', fg: '#A11D1D' },
 };
 
-function toIdea(id: string, x: Record<string, unknown>): Idea {
+export function toIdea(id: string, x: Record<string, unknown>): Idea {
   const field = (IDEA_FIELD_ORDER as string[]).includes(x.field as string) ? (x.field as IdeaField) : 'fun';
   const status = (['open', 'planned', 'done', 'declined'] as string[]).includes(x.status as string) ? (x.status as IdeaStatus) : 'open';
   return {
