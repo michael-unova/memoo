@@ -36,6 +36,15 @@ function LinkRow({ icon, bg, fg, title, sub, href, onClick }: { icon: IconName; 
   );
 }
 
+const FEATURES: { icon: IconName; title: string; text: string; bg: string; fg: string }[] = [
+  { icon: 'bell', title: 'Urgent first', text: 'Leads post Urgent, Dress code and Event news.', bg: '#FEE2E2', fg: '#B91C1C' },
+  { icon: 'eye', title: 'Seen by', text: 'Know who has read a post, no button to tap.', bg: 'var(--teal-soft)', fg: 'var(--teal)' },
+  { icon: 'chat', title: 'Chats', text: 'Messages, groups, photos and voice notes.', bg: '#E8E1F7', fg: '#4C2F99' },
+  { icon: 'calendar', title: 'My week', text: 'Your shifts and days off, Sunday to Saturday.', bg: '#DCE8F5', fg: '#1E4E79' },
+  { icon: 'image', title: 'Memories', text: 'Stories, humeur and event albums.', bg: 'var(--clay-soft)', fg: 'var(--clay)' },
+  { icon: 'game', title: 'Play and share', text: 'Ideas with votes, live chess and loto.', bg: '#FDF3C7', fg: '#7A5A00' },
+];
+
 export function About() {
   const me = useMe();
   const { members, toast } = useApp();
@@ -65,6 +74,31 @@ export function About() {
           <span style={{ fontSize: 14, color: '#A9AEBB' }}>Have fun and live before you die.</span>
         </div>
 
+
+        <div className="card stack" style={{ gap: 12 }}>
+          <span className="section-label" style={{ margin: 0 }}>
+            What is Memoo?
+          </span>
+          <span style={{ fontSize: 15, lineHeight: 1.5 }}>
+            Memoo is our team's own space. Important news no longer gets lost in 80 Messenger messages: urgent posts stand out, you see who has seen them, and everyone finds their week's schedule in one place.
+          </span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+            {FEATURES.map((f) => (
+              <div key={f.title} className="row" style={{ alignItems: 'flex-start', gap: 8, padding: 10, borderRadius: 14, background: 'var(--sand-2)' }}>
+                <span className="icon-btn" style={{ width: 30, height: 30, borderRadius: 9, background: f.bg, color: f.fg, flexShrink: 0 }}>
+                  <Icon name={f.icon} size={16} />
+                </span>
+                <span style={{ minWidth: 0 }}>
+                  <span style={{ display: 'block', fontWeight: 700, fontSize: 13 }}>{f.title}</span>
+                  <span className="small" style={{ color: 'var(--ink-soft)', lineHeight: 1.35 }}>
+                    {f.text}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
         <div className="card stack" style={{ alignItems: 'center', textAlign: 'center', padding: 18 }}>
           <span className="section-label" style={{ margin: 0 }}>
             Designed and developed by
@@ -87,6 +121,7 @@ export function About() {
             {ABOUT.makerLine}
           </span>
           <div className="stack" style={{ gap: 8, width: '100%', textAlign: 'left' }}>
+            {ABOUT.linkedinUrl && <LinkRow icon="briefcase" bg="#DCE8F5" fg="#1E4E79" title="LinkedIn" sub="Connect with me or contact me" href={ABOUT.linkedinUrl} />}
             {ABOUT.lilyMarketUrl && <LinkRow icon="bag" bg="var(--teal-soft)" fg="var(--teal)" title="Lily Market" sub="Buy and sell in Madagascar" href={ABOUT.lilyMarketUrl} />}
             {ABOUT.musicUrl && <LinkRow icon="music" bg="var(--clay-soft)" fg="var(--clay)" title={ABOUT.musicLabel} sub="Listen to my songs" href={ABOUT.musicUrl} />}
             <LinkRow icon="chat" bg="#E8E1F7" fg="#4C2F99" title="Message me" sub="Ideas, bugs, or an app like this" onClick={messageMaker} />

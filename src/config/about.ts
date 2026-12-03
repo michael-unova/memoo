@@ -3,9 +3,11 @@ export const ABOUT = {
   makerName: 'Rovaniaina Michael RATSIMBAZAFY',
   makerShortName: 'Rovaniaina Michael',
   makerInitials: 'RR',
-  makerLine: 'Computer engineer, founder of Atelier Nova, creator of Lily Market and music maker',
+  makerLine: 'Your colleague on the floor. Cybersecurity and software engineer. I made Memoo so we never miss what matters, and so work feels more like a team.',
   lilyMarketUrl: 'https://lilymarket.mg',
   musicUrl: '',
+  /** Full LinkedIn profile address, for example https://www.linkedin.com/in/your-name */
+  linkedinUrl: '',
   musicLabel: 'My music',
   version: '1.1',
   year: 2026,

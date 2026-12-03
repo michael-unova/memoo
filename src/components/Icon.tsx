@@ -39,6 +39,8 @@ const PATHS = {
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  briefcase: 'M4 8h16v11H4zM9 8V5h6v3M4 13h16',
+  star: 'M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6-4.5-4.2 6.1-.7z',
   search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',
   volume: 'M11 5L6 9H3v6h3l5 4zM16 9a4 4 0 010 6M19 6a8 8 0 010 12',
   mute: 'M11 5L6 9H3v6h3l5 4zM22 9l-6 6M16 9l6 6',
