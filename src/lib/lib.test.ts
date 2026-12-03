@@ -4,7 +4,7 @@ import { directStatus, isUnread, seenByMembers, seenSummary } from './status';
 import { duration, isoDate, monthGrid, shortTime } from './time';
 import { activeMood, isPostType, moodStyle } from './catalog';
 import { downsample, extForMime, pickVoiceMime } from './voice';
-import { fitWithin } from './media';
+import { fitWithin, sniffBytes } from './media';
 
 describe('ids', () => {
   it('builds the same direct chat id in both directions', () => {
@@ -109,5 +109,24 @@ describe('media and voice', () => {
   it('downsamples waveform peaks', () => {
     expect(downsample([], 4)).toHaveLength(4);
     expect(downsample([0.1, 0.9, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8], 4)).toEqual([0.9, 0.4, 0.6, 0.8]);
+  });
+});
+
+describe('photo format detection', () => {
+  const bytes = (s: string, prefix: number[] = []) => new Uint8Array([...prefix, ...Array.from(s, (c) => c.charCodeAt(0))]);
+  it('recognises HEIC by its header even without a type or extension', () => {
+    expect(sniffBytes(bytes('ftypheic', [0, 0, 0, 24]))).toBe('heic');
+    expect(sniffBytes(bytes('ftypmif1', [0, 0, 0, 24]))).toBe('heic');
+  });
+  it('recognises TIFF, GIF and SVG', () => {
+    expect(sniffBytes(new Uint8Array([0x49, 0x49, 0x2a, 0]))).toBe('tiff');
+    expect(sniffBytes(new Uint8Array([0x4d, 0x4d, 0, 0x2a]))).toBe('tiff');
+    expect(sniffBytes(bytes('GIF89a'))).toBe('gif');
+    expect(sniffBytes(bytes('<?xml version="1.0"?><svg xmlns="x">'))).toBe('svg');
+  });
+  it('falls back to the file name and type', () => {
+    expect(sniffBytes(new Uint8Array([1, 2, 3]), 'IMG_0001.HEIC')).toBe('heic');
+    expect(sniffBytes(new Uint8Array([1, 2, 3]), 'scan.dng')).toBe('tiff');
+    expect(sniffBytes(new Uint8Array([0xff, 0xd8, 0xff]), 'photo.jpg', 'image/jpeg')).toBe('other');
   });
 });

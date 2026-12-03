@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PHOTO_ACCEPT } from '../lib/media';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -164,7 +165,7 @@ function PeoplePicker({ mode, onClose }: { mode: 'none' | 'direct' | 'group'; on
             </div>
             <div className="field">
               <label htmlFor="group-photo">Group photo (optional)</label>
-              <input id="group-photo" type="file" accept="image/*,.heic,.heif" onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
+              <input id="group-photo" type="file" accept={PHOTO_ACCEPT} onChange={(e) => setPhoto(e.target.files?.[0] ?? null)} />
             </div>
           </>
         )}

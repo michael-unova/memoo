@@ -239,7 +239,8 @@ service cloud.firestore {
         && (request.resource.data.music == null || validMusic(request.resource.data.music))
         && request.resource.data.createdAt == request.time
         && request.resource.data.expiresAt is number
-        && request.resource.data.expiresAt <= request.time.toMillis() + 86400000 + 60000
+        && request.resource.data.expiresAt > request.time.toMillis()
+        && request.resource.data.expiresAt <= request.time.toMillis() + 93600000
         && request.resource.data.viewCount == 0;
       allow delete: if isMember() && (resource.data.authorId == me() || isAdmin());
       allow update: if false;

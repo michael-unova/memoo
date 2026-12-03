@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PHOTO_ACCEPT } from '../lib/media';
 import { useApp } from '../AppContext';
 import { Avatar } from '../components/Avatar';
 import { Wordmark } from '../components/Logo';
@@ -96,7 +97,7 @@ export function Welcome() {
             </span>
           </button>
           <div className="grow small muted">{uploading ? 'Uploading photo…' : 'Everyone has a profile photo. Tap to choose yours.'}</div>
-          <input ref={fileInput} type="file" accept="image/*,.heic,.heif" hidden onChange={(e) => pickPhoto(e.target.files?.[0])} />
+          <input ref={fileInput} type="file" accept={PHOTO_ACCEPT} hidden onChange={(e) => pickPhoto(e.target.files?.[0])} />
         </div>
 
         <div className="field">

@@ -13,10 +13,11 @@
   "dependencies": {
     "chess.js": "1.4.0",
     "firebase": "12.19.0",
-    "heic2any": "0.0.4",
+    "heic-to": "1.6.7",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "react-router-dom": "7.9.4"
+    "react-router-dom": "7.9.4",
+    "utif2": "4.1.0"
   },
   "devDependencies": {
     "@types/react": "19.2.2",

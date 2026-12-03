@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PHOTO_ACCEPT } from '../lib/media';
 import { useNavigate } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -80,7 +81,7 @@ export function EditProfile() {
             </span>
           </button>
           <span className="small muted">{uploading ? 'Uploading…' : 'Tap to change your photo'}</span>
-          <input ref={fileInput} type="file" accept="image/*,.heic,.heif" hidden onChange={(e) => pick(e.target.files?.[0])} />
+          <input ref={fileInput} type="file" accept={PHOTO_ACCEPT} hidden onChange={(e) => pick(e.target.files?.[0])} />
         </div>
         <div className="field">
           <label htmlFor="e-name">Preferred name</label>

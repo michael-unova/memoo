@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { PHOTO_ACCEPT } from '../lib/media';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -319,7 +320,7 @@ export function ChatRoom() {
         <input
           ref={fileInput}
           type="file"
-          accept="image/*,.heic,.heif"
+          accept={PHOTO_ACCEPT}
           multiple
           hidden
           onChange={(e) => {

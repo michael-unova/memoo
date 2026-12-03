@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { PHOTO_ACCEPT } from '../lib/media';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -208,7 +209,7 @@ export function AlbumDetail() {
         )}
       </header>
       <div className="pad stack">
-        <input ref={input} type="file" accept="image/*,.heic,.heif" multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ''))} />
+        <input ref={input} type="file" accept={PHOTO_ACCEPT} multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ''))} />
         <button className="btn btn-primary btn-lg btn-block" onClick={() => input.current?.click()} disabled={!!progress}>
           {progress ? (
             <>

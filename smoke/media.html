@@ -1,0 +1,14 @@
+<!doctype html><html><body><input type="file" id="f" multiple><pre id="out"></pre>
+<script type="module">
+import { prepareImage } from '../src/lib/media.ts';
+document.getElementById('f').addEventListener('change', async (e) => {
+  const lines = [];
+  for (const file of e.target.files) {
+    const bare = file.name.includes('noext') ? new File([file], 'noext', { type: '' }) : file;
+    try { const r = await prepareImage(bare); lines.push(`${file.name}: OK ${r.width}x${r.height} ${r.contentType} ${Math.round(r.blob.size/1024)}KB`); }
+    catch (err) { lines.push(`${file.name}: FAIL ${err.message}`); }
+  }
+  document.getElementById('out').textContent = lines.join('\n');
+  document.title = 'done';
+});
+</script></body></html>

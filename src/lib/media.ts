@@ -10,10 +10,6 @@ export const MAX_IMAGE_EDGE = 1600;
 export const MAX_GIF_BYTES = 8 * 1024 * 1024;
 export const MAX_INPUT_BYTES = 40 * 1024 * 1024;
 
-export function isHeic(file: File): boolean {
-  const t = file.type.toLowerCase();
-  return t === 'image/heic' || t === 'image/heif' || /\.(heic|heif)$/i.test(file.name);
-}
 
 /** Target size keeping the aspect ratio, never upscaling. */
 export function fitWithin(width: number, height: number, max = MAX_IMAGE_EDGE): { width: number; height: number } {
@@ -22,25 +18,114 @@ export function fitWithin(width: number, height: number, max = MAX_IMAGE_EDGE): 
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-async function decode(blob: Blob): Promise<{ source: CanvasImageSource; width: number; height: number; close: () => void }> {
-  if ('createImageBitmap' in window) {
-    try {
-      const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' } as ImageBitmapOptions);
-      return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
-    } catch {
-      // fall back to <img>, which some browsers decode more formats with (TIFF on Safari)
-    }
+export type SniffedType = 'heic' | 'tiff' | 'svg' | 'gif' | 'other';
+
+/** Looks at the first bytes of a file, because phones often send HEIC or TIFF with an empty or wrong type. */
+export function sniffBytes(head: Uint8Array, name = '', type = ''): SniffedType {
+  const ascii = (from: number, to: number) => String.fromCharCode(...head.slice(from, to));
+  if (head.length >= 12 && ascii(4, 8) === 'ftyp') {
+    const brand = ascii(8, 12);
+    if (['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'].includes(brand)) return 'heic';
   }
+  if (head.length >= 4 && ((head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a && head[3] === 0) || (head[0] === 0x4d && head[1] === 0x4d && head[2] === 0 && head[3] === 0x2a))) return 'tiff';
+  if (head.length >= 6 && ascii(0, 6) === 'GIF89a') return 'gif';
+  if (head.length >= 6 && ascii(0, 6) === 'GIF87a') return 'gif';
+  const text = ascii(0, Math.min(head.length, 256)).trimStart().toLowerCase();
+  if (text.startsWith('<svg') || (text.startsWith('<?xml') && text.includes('<svg'))) return 'svg';
+  if (/\.(heic|heif)$/i.test(name) || /image\/hei[cf]/i.test(type)) return 'heic';
+  if (/\.(tif|tiff|dng)$/i.test(name) || /image\/tiff/i.test(type)) return 'tiff';
+  if (/\.svg$/i.test(name) || type === 'image/svg+xml') return 'svg';
+  return 'other';
+}
+
+async function sniff(file: Blob & { name?: string }): Promise<SniffedType> {
+  const head = new Uint8Array(await file.slice(0, 256).arrayBuffer());
+  return sniffBytes(head, file.name ?? '', file.type);
+}
+
+interface Decoded {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  close: () => void;
+}
+
+async function decodeWithImg(blob: Blob, fallbackSize = 0): Promise<Decoded> {
   const url = URL.createObjectURL(blob);
   try {
     const img = new Image();
     img.decoding = 'async';
     img.src = url;
     await img.decode();
-    return { source: img, width: img.naturalWidth, height: img.naturalHeight, close: () => URL.revokeObjectURL(url) };
+    const width = img.naturalWidth || fallbackSize;
+    const height = img.naturalHeight || fallbackSize;
+    if (!width || !height) throw new Error('empty');
+    return { source: img, width, height, close: () => URL.revokeObjectURL(url) };
   } catch {
     URL.revokeObjectURL(url);
-    throw new Error('This image format cannot be opened on this device');
+    throw new Error('unreadable');
+  }
+}
+
+async function decodeBlob(blob: Blob): Promise<Decoded> {
+  if ('createImageBitmap' in window) {
+    try {
+      const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+      return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
+    } catch {
+      // some browsers read more formats through <img> (TIFF on Safari, SVG everywhere)
+    }
+  }
+  return decodeWithImg(blob);
+}
+
+async function decodeHeic(file: Blob): Promise<Decoded> {
+  try {
+    return await decodeBlob(file); // Safari reads HEIC natively
+  } catch {
+    const { heicTo } = await import('heic-to');
+    const bmp = await heicTo({ blob: file, type: 'bitmap' });
+    return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
+  }
+}
+
+async function decodeTiff(file: Blob): Promise<Decoded> {
+  try {
+    return await decodeBlob(file);
+  } catch {
+    const UTIF = (await import('utif2')).default;
+    const buf = await file.arrayBuffer();
+    const ifds = UTIF.decode(buf);
+    // pick the largest image (DNG files carry a small preview first)
+    const page = ifds.reduce((best, f) => ((Number(f.width) || 0) * (Number(f.height) || 0) > (Number(best.width) || 0) * (Number(best.height) || 0) ? f : best), ifds[0]);
+    UTIF.decodeImage(buf, page);
+    const rgba = UTIF.toRGBA8(page);
+    const width = Number(page.width);
+    const height = Number(page.height);
+    if (!width || !height) throw new Error('unreadable');
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('unreadable');
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    pixels.set(rgba.subarray(0, width * height * 4));
+    ctx.putImageData(new ImageData(pixels, width, height), 0, 0);
+    return { source: canvas, width, height, close: () => undefined };
+  }
+}
+
+const UNREADABLE = 'This photo format cannot be opened. Try a JPG, PNG, HEIC or screenshot.';
+
+async function decode(file: Blob & { name?: string }): Promise<Decoded> {
+  const kind = await sniff(file);
+  try {
+    if (kind === 'heic') return await decodeHeic(file);
+    if (kind === 'tiff') return await decodeTiff(file);
+    if (kind === 'svg') return await decodeWithImg(file.type ? file : new Blob([file], { type: 'image/svg+xml' }), 1200);
+    return await decodeBlob(file);
+  } catch {
+    throw new Error(UNREADABLE);
   }
 }
 
@@ -48,32 +133,31 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promi
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
+async function encode(canvas: HTMLCanvasElement, size: { width: number; height: number }): Promise<PreparedImage> {
+  const webp = await toBlob(canvas, 'image/webp', 0.82);
+  if (webp && webp.type === 'image/webp') return { blob: webp, ...size, contentType: 'image/webp', ext: 'webp' };
+  const jpeg = await toBlob(canvas, 'image/jpeg', 0.85);
+  if (!jpeg) throw new Error('Could not process the photo');
+  return { blob: jpeg, ...size, contentType: 'image/jpeg', ext: 'jpg' };
+}
+
 /**
- * Accepts any image the device can read (JPEG, PNG, WebP, AVIF, HEIC, GIF, BMP, TIFF, SVG...)
+ * Accepts any photo the phone gives us (JPEG, PNG, WebP, AVIF, HEIC/HEIF, GIF, BMP, TIFF, DNG, SVG...)
  * and returns a compressed WebP or JPEG no larger than MAX_IMAGE_EDGE. Small GIFs stay animated.
  */
-export async function prepareImage(file: File): Promise<PreparedImage> {
-  if (file.size > MAX_INPUT_BYTES) throw new Error('This image is too large (max 40 MB)');
-  let input: Blob = file;
+export async function prepareImage(file: File | Blob): Promise<PreparedImage> {
+  if (file.size === 0) throw new Error('This photo is empty. Try another one.');
+  if (file.size > MAX_INPUT_BYTES) throw new Error('This photo is too large (max 40 MB)');
+  const kind = await sniff(file as File);
 
-  if (file.type === 'image/gif' && file.size <= MAX_GIF_BYTES) {
+  if (kind === 'gif' && file.size <= MAX_GIF_BYTES) {
     const d = await decode(file);
     const out = { blob: file, width: d.width, height: d.height, contentType: 'image/gif', ext: 'gif' };
     d.close();
     return out;
   }
 
-  let decoded: Awaited<ReturnType<typeof decode>>;
-  try {
-    decoded = await decode(input);
-  } catch (err) {
-    if (!isHeic(file)) throw err;
-    const { default: heic2any } = await import('heic2any');
-    const converted = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.9 });
-    input = Array.isArray(converted) ? converted[0] : converted;
-    decoded = await decode(input);
-  }
-
+  const decoded = await decode(file);
   const size = fitWithin(decoded.width, decoded.height);
   const canvas = document.createElement('canvas');
   canvas.width = size.width;
@@ -81,20 +165,14 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     decoded.close();
-    throw new Error('Could not process the image');
+    throw new Error('Could not process the photo');
   }
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, size.width, size.height);
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(decoded.source, 0, 0, size.width, size.height);
   decoded.close();
-
-  const webp = await toBlob(canvas, 'image/webp', 0.82);
-  if (webp && webp.type === 'image/webp') {
-    return { blob: webp, ...size, contentType: 'image/webp', ext: 'webp' };
-  }
-  const jpeg = await toBlob(canvas, 'image/jpeg', 0.85);
-  if (!jpeg) throw new Error('Could not process the image');
-  return { blob: jpeg, ...size, contentType: 'image/jpeg', ext: 'jpg' };
+  return encode(canvas, size);
 }
 
 /** Square avatar, 512 px, center crop. */
@@ -113,14 +191,13 @@ export async function prepareAvatar(file: File): Promise<PreparedImage> {
   }
   ctx.drawImage(d.source, (d.width - side) / 2, (d.height - side) / 2, side, side, 0, 0, out, out);
   d.close();
-  const webp = await toBlob(canvas, 'image/webp', 0.85);
-  if (webp && webp.type === 'image/webp') return { blob: webp, width: out, height: out, contentType: 'image/webp', ext: 'webp' };
-  const jpeg = await toBlob(canvas, 'image/jpeg', 0.88);
-  if (!jpeg) throw new Error('Could not process the image');
-  return { blob: jpeg, width: out, height: out, contentType: 'image/jpeg', ext: 'jpg' };
+  return encode(canvas, { width: out, height: out });
 }
 
 export function randomName(ext: string): string {
   const rand = crypto.getRandomValues(new Uint32Array(2));
   return `${Date.now()}_${rand[0].toString(36)}${rand[1].toString(36)}.${ext}`;
 }
+
+/** File picker filter: every image, plus formats some phones do not label as images. */
+export const PHOTO_ACCEPT = 'image/*,.heic,.heif,.avif,.tif,.tiff,.dng,.bmp,.webp,.gif,.svg';

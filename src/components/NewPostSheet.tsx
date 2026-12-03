@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { PHOTO_ACCEPT } from '../lib/media';
 import { useNavigate } from 'react-router-dom';
 import { Sheet } from './ui';
 import { Icon } from './Icon';
@@ -210,7 +211,7 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
           <input
             ref={fileInput}
             type="file"
-            accept="image/*,.heic,.heif"
+            accept={PHOTO_ACCEPT}
             multiple
             hidden
             onChange={(e) => {

@@ -13,7 +13,7 @@ export default defineConfig({
       injectRegister: false,
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest,woff2}'],
-        globIgnores: ['**/heic2any-*.js'],
+        globIgnores: ['**/heic-*.js', '**/utif-*.js'],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },
       manifest: {
@@ -42,7 +42,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id: string) {
-          if (id.includes('heic2any')) return 'heic2any';
+          if (id.includes('heic-to')) return 'heic';
+          if (id.includes('utif2') || id.includes('pako')) return 'utif';
           if (id.includes('@firebase/firestore') || id.includes('firebase/firestore')) return 'fb-firestore';
           if (id.includes('@firebase/database') || id.includes('firebase/database')) return 'fb-database';
           if (id.includes('@firebase/storage') || id.includes('firebase/storage')) return 'fb-storage';
