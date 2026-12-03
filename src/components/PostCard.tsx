@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, FaceStack } from './Avatar';
 import { Icon } from './Icon';
 import { VoicePlayer } from './Voice';
+import { LinkEmbed, MusicBar } from './Music';
 import { Lightbox } from './ui';
 import { useApp } from '../AppContext';
 import { useSeenTracker } from '../hooks/useSeenTracker';
@@ -100,16 +101,25 @@ export function PostCard({ post, linkToDetail = true }: Props) {
       )}
 
       {post.images.length > 0 && (
-        <div className={`gallery n${Math.min(post.images.length, 6)}`}>
-          {post.images.map((img, i) => (
-            <button key={img.path || i} onClick={() => setPhoto(img.url)} aria-label={`Open photo ${i + 1}`}>
-              <img src={img.url} alt="" loading="lazy" width={img.width} height={img.height} />
-            </button>
-          ))}
+        <div style={{ position: 'relative' }}>
+          <div className={`gallery n${Math.min(post.images.length, 6)}`}>
+            {post.images.map((img, i) => (
+              <button key={img.path || i} onClick={() => setPhoto(img.url)} aria-label={`Open photo ${i + 1}`}>
+                <img src={img.url} alt="" loading="lazy" width={img.width} height={img.height} />
+              </button>
+            ))}
+          </div>
+          {post.music && (
+            <div style={{ position: 'absolute', left: 10, right: 10, bottom: 10 }}>
+              <MusicBar music={post.music} />
+            </div>
+          )}
         </div>
       )}
+      {post.music && post.images.length === 0 && <MusicBar music={post.music} dark={false} />}
 
       {post.voice && <VoicePlayer voice={post.voice} />}
+      {post.musicLink && <LinkEmbed url={post.musicLink} />}
 
       <div className="reaction-bar">
         {REACTIONS.map((k) => (

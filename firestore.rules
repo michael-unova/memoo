@@ -57,6 +57,19 @@ service cloud.firestore {
       return items is list && items.size() <= max;
     }
 
+    function validMusic(m) {
+      return m is map
+        && m.keys().hasOnly(['soundId', 'title', 'artist', 'url', 'start'])
+        && validString(m.soundId, 40) && validString(m.title, 80) && validString(m.artist, 60)
+        && validString(m.url, 2048) && m.start is number;
+    }
+
+    function validLink(u) {
+      return u is string && u.size() <= 300
+        && (u.matches('^https://open[.]spotify[.]com/[a-z]+/[A-Za-z0-9]+$')
+            || u.matches('^https://www[.]youtube[.]com/watch[?]v=[A-Za-z0-9_-]{6,20}$'));
+    }
+
     // App configuration: only admins read or change the invite code.
     match /config/app {
       allow read, write: if isAdmin();
@@ -144,15 +157,18 @@ service cloud.firestore {
       allow read: if isMember();
 
       allow create: if isMember()
-        && request.resource.data.keys().hasOnly(['authorId', 'type', 'text', 'images', 'voice', 'eventDate', 'createdAt', 'seenCount', 'seenPreview', 'reactionCounts', 'commentCount'])
+        && request.resource.data.keys().hasOnly(['authorId', 'type', 'text', 'images', 'voice', 'music', 'musicLink', 'eventDate', 'createdAt', 'seenCount', 'seenPreview', 'reactionCounts', 'commentCount'])
         && request.resource.data.authorId == me()
         && request.resource.data.type in ['info', 'event', 'dresscode', 'urgent']
         && (request.resource.data.type != 'urgent' || isLead())
         && validString(request.resource.data.text, 5000)
-        && validMedia(request.resource.data.images, 6)
+        && validMedia(request.resource.data.images, 10)
         && (request.resource.data.voice == null || request.resource.data.voice is map)
+        && (!('music' in request.resource.data) || request.resource.data.music == null || validMusic(request.resource.data.music))
+        && (!('musicLink' in request.resource.data) || request.resource.data.musicLink == null || validLink(request.resource.data.musicLink))
         && (request.resource.data.eventDate == null || request.resource.data.eventDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
-        && (request.resource.data.text.size() > 0 || request.resource.data.images.size() > 0 || request.resource.data.voice != null)
+        && (request.resource.data.text.size() > 0 || request.resource.data.images.size() > 0 || request.resource.data.voice != null
+            || ('musicLink' in request.resource.data && request.resource.data.musicLink != null))
         && request.resource.data.createdAt == request.time
         && request.resource.data.seenCount == 0
         && request.resource.data.seenPreview.size() == 0
@@ -191,6 +207,183 @@ service cloud.firestore {
         allow delete: if isMember() && (resource.data.authorId == me() || isAdmin());
         allow update: if false;
       }
+    }
+
+    // Music: team artists upload their own songs; only admins add library tracks.
+    match /sounds/{soundId} {
+      allow read: if isMember();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['title', 'artist', 'url', 'path', 'seconds', 'kind', 'uploadedBy', 'rightsConfirmed', 'source', 'createdAt'])
+        && request.resource.data.uploadedBy == me()
+        && request.resource.data.rightsConfirmed == true
+        && (request.resource.data.kind == 'team' || (request.resource.data.kind == 'library' && isAdmin()))
+        && validString(request.resource.data.title, 80) && request.resource.data.title.size() > 0
+        && validString(request.resource.data.artist, 60)
+        && validString(request.resource.data.source, 120)
+        && validString(request.resource.data.url, 2048)
+        && request.resource.data.path.matches('^sounds/' + me() + '/.+')
+        && request.resource.data.seconds is number
+        && request.resource.data.createdAt == request.time;
+      allow delete: if isMember() && (resource.data.uploadedBy == me() || isAdmin());
+      allow update: if false;
+    }
+
+    // Stories: photo with optional song, gone after 24 hours.
+    match /stories/{storyId} {
+      allow read: if isMember();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['authorId', 'image', 'caption', 'music', 'createdAt', 'expiresAt', 'viewCount'])
+        && request.resource.data.authorId == me()
+        && request.resource.data.image is map
+        && validString(request.resource.data.caption, 200)
+        && (request.resource.data.music == null || validMusic(request.resource.data.music))
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is number
+        && request.resource.data.expiresAt <= request.time.toMillis() + 86400000 + 60000
+        && request.resource.data.viewCount == 0;
+      allow delete: if isMember() && (resource.data.authorId == me() || isAdmin());
+      allow update: if false;
+
+      match /views/{uid} {
+        allow read: if isMember() && get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == me();
+        allow create: if isMember() && me() == uid
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+        allow get: if isMember() && me() == uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // Event albums: anyone creates one and adds photos.
+    match /albums/{albumId} {
+      allow read: if isMember();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['title', 'eventDate', 'createdBy', 'cover', 'previews', 'photoCount', 'contributorCount', 'createdAt', 'updatedAt'])
+        && request.resource.data.createdBy == me()
+        && validString(request.resource.data.title, 60) && request.resource.data.title.size() > 0
+        && (request.resource.data.eventDate == null || request.resource.data.eventDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && request.resource.data.cover == null
+        && request.resource.data.previews.size() == 0
+        && request.resource.data.photoCount == 0
+        && request.resource.data.contributorCount == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isMember() && (resource.data.createdBy == me() || isAdmin());
+      allow update: if false;
+
+      match /photos/{photoId} {
+        allow read: if isMember();
+        allow create: if isMember()
+          && exists(/databases/$(database)/documents/albums/$(albumId))
+          && request.resource.data.keys().hasOnly(['image', 'uploadedBy', 'createdAt'])
+          && request.resource.data.uploadedBy == me()
+          && request.resource.data.image is map
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isMember() && (resource.data.uploadedBy == me() || isAdmin());
+        allow update: if false;
+      }
+    }
+
+    // Ideas per field, voted by the team.
+    match /ideas/{ideaId} {
+      allow read: if isMember();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['field', 'title', 'details', 'authorId', 'status', 'closesOn', 'up', 'down', 'score', 'commentCount', 'createdAt'])
+        && request.resource.data.authorId == me()
+        && request.resource.data.field in ['events', 'work', 'office', 'fun']
+        && validString(request.resource.data.title, 120) && request.resource.data.title.size() > 0
+        && validString(request.resource.data.details, 2000)
+        && request.resource.data.status == 'open'
+        && (request.resource.data.closesOn == null || request.resource.data.closesOn.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && request.resource.data.up == 0 && request.resource.data.down == 0
+        && request.resource.data.score == 0 && request.resource.data.commentCount == 0
+        && request.resource.data.createdAt == request.time;
+      allow update: if isMember()
+        && (resource.data.authorId == me() || isLead())
+        && changed().hasOnly(['status'])
+        && request.resource.data.status in ['open', 'planned', 'done', 'declined'];
+      allow delete: if isMember() && (resource.data.authorId == me() || isAdmin());
+
+      match /votes/{uid} {
+        allow read: if isMember() && me() == uid;
+        allow create, update: if isMember() && me() == uid
+          && request.resource.data.keys().hasOnly(['value', 'at'])
+          && request.resource.data.value in [1, -1]
+          && request.resource.data.at == request.time
+          && get(/databases/$(database)/documents/ideas/$(ideaId)).data.status == 'open';
+        allow delete: if isMember() && me() == uid;
+      }
+
+      match /comments/{commentId} {
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['authorId', 'text', 'createdAt'])
+          && request.resource.data.authorId == me()
+          && validString(request.resource.data.text, 2000) && request.resource.data.text.size() > 0
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isMember() && (resource.data.authorId == me() || isAdmin());
+        allow update: if false;
+      }
+    }
+
+    // Live games. Players move through transactions; anyone in the team can watch and chat.
+    match /games/{gameId} {
+      function sameCore() {
+        return request.resource.data.type == resource.data.type
+          && request.resource.data.hostId == resource.data.hostId
+          && request.resource.data.maxPlayers == resource.data.maxPlayers
+          && request.resource.data.createdAt == resource.data.createdAt;
+      }
+
+      allow read: if isMember();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['type', 'title', 'status', 'hostId', 'players', 'invited', 'maxPlayers', 'state', 'winners', 'result', 'createdAt', 'updatedAt'])
+        && request.resource.data.type in ['chess', 'loto', 'morpion']
+        && request.resource.data.hostId == me()
+        && request.resource.data.players == [me()]
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.invited.size() <= 30
+        && ((request.resource.data.type == 'loto' && request.resource.data.maxPlayers == 30)
+            || (request.resource.data.type != 'loto' && request.resource.data.maxPlayers == 2))
+        && request.resource.data.winners.size() == 0
+        && request.resource.data.createdAt == request.time;
+
+      // Joining a waiting game.
+      allow update: if isMember() && sameCore()
+        && resource.data.status == 'waiting'
+        && !(me() in resource.data.players)
+        && request.resource.data.players.toSet() == resource.data.players.toSet().union([me()].toSet())
+        && request.resource.data.players.size() <= resource.data.maxPlayers
+        && changed().hasOnly(['players', 'status', 'state', 'updatedAt'])
+        && request.resource.data.status in ['waiting', 'playing'];
+
+      // Players play, invite, leave and finish the game.
+      allow update: if isMember() && sameCore()
+        && me() in resource.data.players
+        && resource.data.status != 'finished'
+        && changed().hasOnly(['players', 'invited', 'status', 'state', 'winners', 'result', 'updatedAt'])
+        && request.resource.data.status in ['waiting', 'playing', 'finished']
+        && request.resource.data.players.toSet().difference(resource.data.players.toSet()).size() == 0
+        && request.resource.data.invited.size() <= 30
+        && request.resource.data.winners.toSet().difference(resource.data.players.toSet()).size() == 0;
+
+      allow delete: if isAdmin();
+
+      match /chat/{messageId} {
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt'])
+          && request.resource.data.senderId == me()
+          && validString(request.resource.data.text, 500) && request.resource.data.text.size() > 0
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Fun points per month, written by Cloud Functions only.
+    match /scores/{month}/players/{uid} {
+      allow read: if isMember();
+      allow write: if false;
     }
 
     match /conversations/{cid} {

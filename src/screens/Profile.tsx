@@ -5,7 +5,8 @@ import { Avatar } from '../components/Avatar';
 import { CalendarView } from '../components/CalendarView';
 import { Icon, type IconName } from '../components/Icon';
 import { usePushState } from '../components/PushBanner';
-import { BackButton, Empty, MoodChip } from '../components/ui';
+import { BackButton, Empty, MoodChip, Sheet } from '../components/ui';
+import { Bubbles } from '../components/Loader';
 import { openDirect } from '../data/chat';
 import { watchPresence, type Presence } from '../data/presence';
 import { disablePush, enablePush } from '../data/push';
@@ -38,7 +39,9 @@ function Row({ icon, label, to, onClick, tone }: { icon: IconName; label: string
 export function Profile() {
   const params = useParams();
   const me = useMe();
-  const { memberById, toast, logout } = useApp();
+  const { memberById, toast, logout, user } = useApp();
+  const [confirmOut, setConfirmOut] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const nav = useNavigate();
   const uid = params.uid ?? me.uid;
   const isMe = uid === me.uid;
@@ -151,10 +154,48 @@ export function Profile() {
             <Row icon="share" label="Install Memoo on my phone" to="/install" />
             <Row icon="info" label="About Memoo" to="/about" />
             {me.role === 'admin' && <Row icon="shield" label="Team admin" to="/admin" />}
-            <Row icon="logout" label="Sign out" onClick={() => logout()} tone="#A11D1D" />
+            <Row icon="logout" label="Sign out" onClick={() => setConfirmOut(true)} tone="#A11D1D" />
           </div>
         )}
       </div>
+
+      <Sheet open={confirmOut} onClose={() => !leaving && setConfirmOut(false)}>
+        <div className="stack" style={{ gap: 16 }}>
+          <div className="row" style={{ gap: 14 }}>
+            <Avatar member={me} size={52} />
+            <div>
+              <div style={{ fontFamily: 'var(--display)', fontWeight: 700, fontSize: 21 }}>Sign out of Memoo?</div>
+              <div className="small muted">{user?.email}</div>
+            </div>
+          </div>
+          <div className="stack small" style={{ gap: 8, background: 'var(--sand-2)', borderRadius: 14, padding: '12px 14px', color: 'var(--ink-soft)' }}>
+            <span className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+              <Icon name="check" size={16} style={{ color: 'var(--teal)', flexShrink: 0, marginTop: 1 }} />
+              Your posts, chats and photos stay safe. Sign in again to find everything.
+            </span>
+            <span className="row" style={{ alignItems: 'flex-start', gap: 8 }}>
+              <Icon name="bell" size={16} style={{ color: 'var(--clay)', flexShrink: 0, marginTop: 1 }} />
+              This phone will stop getting notifications.
+            </span>
+          </div>
+          <button
+            className="btn btn-danger btn-lg btn-block"
+            disabled={leaving}
+            onClick={async () => {
+              setLeaving(true);
+              await logout().catch((e) => {
+                toast(errorText(e));
+                setLeaving(false);
+              });
+            }}
+          >
+            {leaving ? <Bubbles size={30} a="#A11D1D" b="#C2410C" /> : 'Sign out'}
+          </button>
+          <button className="btn btn-soft btn-block" onClick={() => setConfirmOut(false)} disabled={leaving}>
+            Stay signed in
+          </button>
+        </div>
+      </Sheet>
     </main>
   );
 }

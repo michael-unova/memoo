@@ -1,6 +1,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from './Icon';
+import { BubbleLoader } from './Loader';
 import { activeMood, moodStyle } from '../lib/catalog';
 import type { Member } from '../data/types';
 
@@ -67,12 +68,8 @@ export function BackButton({ to }: { to?: string }) {
   );
 }
 
-export function Spinner() {
-  return (
-    <div className="center-fill">
-      <div className="spinner" role="status" aria-label="Loading" />
-    </div>
-  );
+export function Spinner({ text }: { text?: string }) {
+  return <BubbleLoader text={text} />;
 }
 
 export function MoodChip({ member }: { member: Member | undefined | null }) {

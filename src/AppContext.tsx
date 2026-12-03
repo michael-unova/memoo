@@ -4,7 +4,7 @@ import { auth } from './firebase';
 import { watchMember, watchMembers } from './data/users';
 import { watchMyConversations, markDelivered } from './data/chat';
 import { startPresence } from './data/presence';
-import { refreshPush } from './data/push';
+import { disablePush, refreshPush } from './data/push';
 import { isUnread } from './lib/status';
 import type { Conversation, Member } from './data/types';
 
@@ -22,6 +22,9 @@ interface AppState {
 }
 
 const Ctx = createContext<AppState | null>(null);
+/** Exposed for the local smoke test page only. */
+export const AppStateContext = Ctx;
+export type { AppState };
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -108,8 +111,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    if (user) await disablePush(user.uid).catch(() => undefined);
+    try {
+      sessionStorage.setItem('memoo.bye', me?.preferredName ?? '');
+    } catch {
+      // private mode: the goodbye screen is optional
+    }
     await signOut(auth);
-  }, []);
+  }, [user, me]);
 
   const value: AppState = {
     user,

@@ -14,8 +14,8 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
 
-    function isAudio() {
-      return request.resource.size < 10 * 1024 * 1024
+    function isAudio(maxMb) {
+      return request.resource.size < maxMb * 1024 * 1024
         && request.resource.contentType.matches('audio/.*');
     }
 
@@ -28,7 +28,26 @@ service firebase.storage {
 
     match /posts/{uid}/{file} {
       allow read: if isMember();
-      allow create: if isMember() && request.auth.uid == uid && (isImage(15) || isAudio());
+      allow create: if isMember() && request.auth.uid == uid && (isImage(15) || isAudio(10));
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /stories/{uid}/{file} {
+      allow read: if isMember();
+      allow create: if isMember() && request.auth.uid == uid && isImage(15);
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /albums/{albumId}/{uid}/{file} {
+      allow read: if isMember();
+      allow create: if isMember() && request.auth.uid == uid && isImage(15)
+        && firestore.exists(/databases/(default)/documents/albums/$(albumId));
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /sounds/{uid}/{file} {
+      allow read: if isMember();
+      allow create: if isMember() && request.auth.uid == uid && isAudio(15);
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
 
@@ -43,7 +62,7 @@ service firebase.storage {
         return request.auth.uid in firestore.get(/databases/(default)/documents/conversations/$(cid)).data.members;
       }
       allow read: if isMember() && inChat();
-      allow create: if isMember() && request.auth.uid == uid && inChat() && (isImage(15) || isAudio());
+      allow create: if isMember() && request.auth.uid == uid && inChat() && (isImage(15) || isAudio(10));
     }
   }
 }

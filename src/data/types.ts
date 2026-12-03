@@ -30,6 +30,102 @@ export interface VoiceRef {
   peaks: number[];
 }
 
+export interface MusicRef {
+  soundId: string;
+  title: string;
+  artist: string;
+  url: string;
+  start: number;
+}
+
+export interface Sound {
+  id: string;
+  title: string;
+  artist: string;
+  url: string;
+  path: string;
+  seconds: number;
+  kind: 'team' | 'library';
+  uploadedBy: string;
+  source: string;
+  createdAt: number | null;
+}
+
+export interface Story {
+  id: string;
+  authorId: string;
+  image: ImageRef;
+  caption: string;
+  music: MusicRef | null;
+  createdAt: number | null;
+  expiresAt: number;
+  viewCount: number;
+}
+
+export interface Album {
+  id: string;
+  title: string;
+  eventDate: string | null;
+  createdBy: string;
+  cover: ImageRef | null;
+  previews: ImageRef[];
+  photoCount: number;
+  contributorCount: number;
+  updatedAt: number | null;
+  createdAt: number | null;
+}
+
+export interface AlbumPhoto {
+  id: string;
+  image: ImageRef;
+  uploadedBy: string;
+  createdAt: number | null;
+}
+
+export type IdeaField = 'events' | 'work' | 'office' | 'fun';
+export type IdeaStatus = 'open' | 'planned' | 'done' | 'declined';
+
+export interface Idea {
+  id: string;
+  field: IdeaField;
+  title: string;
+  details: string;
+  authorId: string;
+  status: IdeaStatus;
+  closesOn: string | null;
+  up: number;
+  down: number;
+  score: number;
+  commentCount: number;
+  createdAt: number | null;
+}
+
+export type GameType = 'chess' | 'loto' | 'morpion';
+export type GameStatus = 'waiting' | 'playing' | 'finished';
+
+export interface Game {
+  id: string;
+  type: GameType;
+  title: string;
+  status: GameStatus;
+  hostId: string;
+  players: string[];
+  invited: string[];
+  maxPlayers: number;
+  state: Record<string, unknown>;
+  winners: string[];
+  result: string;
+  createdAt: number | null;
+  updatedAt: number | null;
+}
+
+export interface GameChatMessage {
+  id: string;
+  senderId: string;
+  text: string;
+  createdAt: number | null;
+}
+
 export interface Post {
   id: string;
   authorId: string;
@@ -37,6 +133,8 @@ export interface Post {
   text: string;
   images: ImageRef[];
   voice: VoiceRef | null;
+  music: MusicRef | null;
+  musicLink: string | null;
   eventDate: string | null;
   createdAt: number | null;
   seenCount: number;

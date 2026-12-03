@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
-import { MoodChip } from '../components/ui';
+import { BackButton, MoodChip } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { NewStorySheet } from '../components/NewStorySheet';
 import { setMood } from '../data/users';
 import { errorText } from '../data/util';
 import { CUSTOM_MOOD, MOODS, MOOD_ORDER, MOOD_TTL_MS, activeMood, moodStyle, type MoodKey } from '../lib/catalog';
@@ -14,6 +16,7 @@ export function Humeur() {
   const [key, setKey] = useState<MoodKey | null>(current?.key ?? null);
   const [custom, setCustom] = useState(current?.key === 'custom' ? current.text : '');
   const [busy, setBusy] = useState(false);
+  const [story, setStory] = useState(false);
   const others = members.filter((m) => m.uid !== me.uid && activeMood(m.mood));
 
   const save = async () => {
@@ -47,6 +50,7 @@ export function Humeur() {
   return (
     <main className="screen">
       <header className="topbar">
+        <BackButton />
         <h1>Humeur</h1>
       </header>
 
@@ -126,9 +130,12 @@ export function Humeur() {
               </button>
             )}
           </div>
-          <div className="hint">Stories with photos are coming in the next update.</div>
         </div>
+        <button className="btn btn-dark btn-lg btn-block" style={{ marginTop: 12 }} onClick={() => setStory(true)}>
+          <Icon name="camera" size={20} /> Add a story
+        </button>
       </div>
+      <NewStorySheet open={story} onClose={() => setStory(false)} />
     </main>
   );
 }

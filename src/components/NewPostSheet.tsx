@@ -9,6 +9,10 @@ import { POST_TYPES, POST_TYPE_ORDER, type PostType } from '../lib/catalog';
 import { duration, isoDate } from '../lib/time';
 import type { VoiceResult } from '../lib/voice';
 import { MAX_POST_IMAGES, createPost } from '../data/posts';
+import { MusicPicker } from './Music';
+import { Bubbles } from './Loader';
+import { parseMusicLink } from '../lib/links';
+import type { MusicRef } from '../data/types';
 import { errorText } from '../data/util';
 
 export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -20,6 +24,9 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
   const [files, setFiles] = useState<File[]>([]);
   const [voice, setVoice] = useState<VoiceResult | null>(null);
   const [eventDate, setEventDate] = useState(isoDate(new Date()));
+  const [music, setMusic] = useState<MusicRef | null>(null);
+  const [musicLink, setMusicLink] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -35,6 +42,8 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
     setText('');
     setFiles([]);
     setVoice(null);
+    setMusic(null);
+    setMusicLink(null);
     setError(null);
     setBusy(null);
     recorder.cancel();
@@ -68,12 +77,12 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
 
   const submit = async () => {
     setError(null);
-    if (!text.trim() && files.length === 0 && !voice) {
-      setError('Write something, add a photo or a voice note');
+    if (!text.trim() && files.length === 0 && !voice && !musicLink) {
+      setError('Write something, add a photo, a voice note or a song');
       return;
     }
     try {
-      await createPost(me.uid, { type, text, files, voice, eventDate: POST_TYPES[type].dated ? eventDate : null }, setBusy);
+      await createPost(me.uid, { type, text, files, voice, music, musicLink, eventDate: POST_TYPES[type].dated ? eventDate : null }, setBusy);
       reset();
       onClose();
       toast('Posted');
@@ -172,6 +181,29 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
           </div>
         )}
 
+        {music && (
+          <div className="row card" style={{ background: 'var(--clay-soft)', color: 'var(--clay-dark)', padding: 10 }}>
+            <Icon name="music" size={18} />
+            <span className="grow ellipsis" style={{ fontWeight: 600 }}>
+              {music.title}
+              {music.artist ? ` · ${music.artist}` : ''}
+            </span>
+            <button className="btn btn-ghost" style={{ height: 34 }} onClick={() => setMusic(null)}>
+              Remove
+            </button>
+          </div>
+        )}
+        {musicLink && (
+          <div className="row card" style={{ background: 'var(--sand-2)', padding: 10 }}>
+            <Icon name="link" size={18} />
+            <span className="grow ellipsis small">{parseMusicLink(musicLink)?.provider === 'spotify' ? 'Spotify song' : 'YouTube song'}</span>
+            <button className="btn btn-ghost" style={{ height: 34 }} onClick={() => setMusicLink(null)}>
+              Remove
+            </button>
+          </div>
+        )}
+        {files.length > 0 && !music && <div className="hint">Tip: add a song to your photos with the music button.</div>}
+
         {error && <div className="error-text">{error}</div>}
 
         <div className="row">
@@ -198,13 +230,17 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
           >
             <Icon name={recorder.recording ? 'check' : 'mic'} />
           </button>
-          <span className="grow small muted">{busy ?? ''}</span>
+          <button className="icon-btn soft" aria-label="Add a song" onClick={() => setPicking(true)} disabled={!!busy} style={{ color: 'var(--clay)' }}>
+            <Icon name="music" />
+          </button>
+          <span className="grow small muted ellipsis">{busy ?? ''}</span>
           <button className="btn btn-primary" onClick={submit} disabled={!!busy || recorder.recording}>
-            {busy ? 'Posting' : 'Post'}
+            {busy ? <Bubbles size={30} a="#fff" b="#FDE7D3" /> : 'Post'}
           </button>
         </div>
         {!canUrgent && <div className="hint">Only team leads can mark a post as Urgent.</div>}
       </div>
+      <MusicPicker open={picking} onClose={() => setPicking(false)} onPick={setMusic} onLink={setMusicLink} />
     </Sheet>
   );
 }

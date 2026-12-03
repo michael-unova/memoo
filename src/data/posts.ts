@@ -19,7 +19,9 @@ import { db, storage } from '../firebase';
 import { REACTIONS, isPostType, type PostType, type ReactionKind } from '../lib/catalog';
 import { prepareImage, randomName } from '../lib/media';
 import type { VoiceResult } from '../lib/voice';
-import type { Comment, ImageRef, Post, SeenEntry, VoiceRef } from './types';
+import type { Comment, ImageRef, MusicRef, Post, SeenEntry, VoiceRef } from './types';
+import { toMusic } from './sounds';
+import { parseMusicLink } from '../lib/links';
 import { ms, str, strArr, uploadBlob } from './util';
 
 export function toImages(v: unknown): ImageRef[] {
@@ -54,6 +56,8 @@ function toPost(id: string, d: DocumentData): Post {
     text: str(d.text),
     images: toImages(d.images),
     voice: toVoice(d.voice),
+    music: toMusic(d.music),
+    musicLink: typeof d.musicLink === 'string' && parseMusicLink(d.musicLink) ? d.musicLink : null,
     eventDate: typeof d.eventDate === 'string' ? d.eventDate : null,
     createdAt: ms(d.createdAt),
     seenCount: Number(d.seenCount) || 0,
@@ -87,10 +91,12 @@ export interface NewPost {
   text: string;
   files: File[];
   voice: VoiceResult | null;
+  music: MusicRef | null;
+  musicLink: string | null;
   eventDate: string | null;
 }
 
-export const MAX_POST_IMAGES = 6;
+export const MAX_POST_IMAGES = 10;
 
 export async function createPost(uid: string, p: NewPost, onProgress?: (label: string) => void): Promise<string> {
   const images: ImageRef[] = [];
@@ -115,6 +121,8 @@ export async function createPost(uid: string, p: NewPost, onProgress?: (label: s
     text: p.text.trim(),
     images,
     voice,
+    music: p.music,
+    musicLink: p.musicLink ? parseMusicLink(p.musicLink)?.url ?? null : null,
     eventDate: p.eventDate,
     createdAt: serverTimestamp(),
     seenCount: 0,

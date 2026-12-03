@@ -1,0 +1,364 @@
+import {
+  addDoc,
+  arrayRemove,
+  arrayUnion,
+  collection,
+  doc,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { Chess } from 'chess.js';
+import { db } from '../firebase';
+import { CHESS_CLOCK_MS, chessClocks, hasCarton, hasQuine, lotoCard, morpionTurn, morpionWinner, nextDraw, type Cell } from '../lib/games';
+import type { Game, GameChatMessage, GameType } from './types';
+import { ms, str, strArr } from './util';
+
+export const GAME_INFO: Record<GameType, { label: string; players: string; min: number; max: number; color: string }> = {
+  chess: { label: 'Chess', players: '2 players', min: 2, max: 2, color: '#34C3A0' },
+  loto: { label: 'Loto', players: '2 to 30 players', min: 2, max: 30, color: '#F59E0B' },
+  morpion: { label: 'Morpion', players: '2 players', min: 2, max: 2, color: '#F472B6' },
+};
+
+export const LOTO_INTERVAL_MS = 6000;
+
+function toGame(id: string, x: Record<string, unknown>): Game {
+  const type: GameType = x.type === 'loto' || x.type === 'morpion' ? x.type : 'chess';
+  return {
+    id,
+    type,
+    title: str(x.title, GAME_INFO[type].label),
+    status: x.status === 'playing' || x.status === 'finished' ? x.status : 'waiting',
+    hostId: str(x.hostId),
+    players: strArr(x.players),
+    invited: strArr(x.invited),
+    maxPlayers: Number(x.maxPlayers) || GAME_INFO[type].max,
+    state: (x.state && typeof x.state === 'object' ? x.state : {}) as Record<string, unknown>,
+    winners: strArr(x.winners),
+    result: str(x.result),
+    createdAt: ms(x.createdAt),
+    updatedAt: ms(x.updatedAt),
+  };
+}
+
+export function watchOpenGames(cb: (list: Game[]) => void, onError?: (e: Error) => void): () => void {
+  return onSnapshot(
+    query(collection(db, 'games'), where('status', 'in', ['waiting', 'playing']), orderBy('updatedAt', 'desc'), limit(50)),
+    (snap) => cb(snap.docs.map((d) => toGame(d.id, d.data({ serverTimestamps: 'estimate' })))),
+    (e) => onError?.(e),
+  );
+}
+
+export function watchRecentGames(cb: (list: Game[]) => void): () => void {
+  return onSnapshot(
+    query(collection(db, 'games'), where('status', '==', 'finished'), orderBy('updatedAt', 'desc'), limit(10)),
+    (snap) => cb(snap.docs.map((d) => toGame(d.id, d.data({ serverTimestamps: 'estimate' })))),
+    () => cb([]),
+  );
+}
+
+export function watchGame(id: string, cb: (g: Game | null) => void, onError?: (e: Error) => void): () => void {
+  return onSnapshot(
+    doc(db, 'games', id),
+    (snap) => cb(snap.exists() ? toGame(snap.id, snap.data({ serverTimestamps: 'estimate' })) : null),
+    (e) => onError?.(e),
+  );
+}
+
+function initialState(type: GameType): Record<string, unknown> {
+  if (type === 'chess') {
+    return { fen: new Chess().fen(), moves: [], white: null, black: null, whiteMs: CHESS_CLOCK_MS, blackMs: CHESS_CLOCK_MS, lastMoveAt: null, drawOffer: null, lastMove: null };
+  }
+  if (type === 'morpion') return { board: Array(9).fill(''), x: null, o: null, line: null };
+  return { drawn: [], lastDrawAt: null, quine: null, carton: null };
+}
+
+export async function createGame(me: string, type: GameType, invited: string[]): Promise<string> {
+  const r = await addDoc(collection(db, 'games'), {
+    type,
+    title: GAME_INFO[type].label,
+    status: 'waiting',
+    hostId: me,
+    players: [me],
+    invited: invited.filter((u) => u !== me).slice(0, 30),
+    maxPlayers: GAME_INFO[type].max,
+    state: initialState(type),
+    winners: [],
+    result: '',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return r.id;
+}
+
+export async function inviteToGame(id: string, uids: string[]): Promise<void> {
+  if (uids.length === 0) return;
+  await updateDoc(doc(db, 'games', id), { invited: arrayUnion(...uids), updatedAt: serverTimestamp() });
+}
+
+/** Joins a game; two-player games start as soon as the second player arrives. */
+export async function joinGame(id: string, me: string): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) throw new Error('This game no longer exists');
+    const g = toGame(snap.id, snap.data());
+    if (g.players.includes(me)) return;
+    if (g.status !== 'waiting') throw new Error('This game has already started');
+    if (g.players.length >= g.maxPlayers) throw new Error('This game is full');
+    const players = [...g.players, me];
+    const update: Record<string, unknown> = { players, updatedAt: serverTimestamp() };
+    if (g.type !== 'loto' && players.length === 2) {
+      const [first, second] = Math.random() < 0.5 ? players : [...players].reverse();
+      update.status = 'playing';
+      if (g.type === 'chess') update.state = { ...g.state, white: first, black: second, lastMoveAt: Date.now() };
+      else update.state = { ...g.state, x: first, o: second };
+    }
+    tx.update(ref, update);
+  });
+}
+
+export async function leaveGame(id: string, me: string): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const g = toGame(snap.id, snap.data());
+    if (!g.players.includes(me)) return;
+    if (g.status === 'waiting') {
+      if (g.hostId === me) tx.update(ref, { status: 'finished', result: 'Cancelled by the host', updatedAt: serverTimestamp() });
+      else tx.update(ref, { players: arrayRemove(me), updatedAt: serverTimestamp() });
+      return;
+    }
+    if (g.status === 'playing' && g.type !== 'loto') {
+      const other = g.players.find((p) => p !== me);
+      tx.update(ref, { status: 'finished', winners: other ? [other] : [], result: 'left', updatedAt: serverTimestamp() });
+      return;
+    }
+    tx.update(ref, { players: arrayRemove(me), updatedAt: serverTimestamp() });
+  });
+}
+
+export async function startLoto(id: string, me: string): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const g = toGame(snap.id, snap.data());
+    if (g.hostId !== me) throw new Error('Only the host can start');
+    if (g.players.length < 2) throw new Error('Wait for at least one more player');
+    tx.update(ref, { status: 'playing', state: { ...g.state, lastDrawAt: Date.now() }, updatedAt: serverTimestamp() });
+  });
+}
+
+/* Chess */
+
+export async function chessMove(id: string, me: string, from: string, to: string, promotion = 'q'): Promise<boolean> {
+  return runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return false;
+    const g = toGame(snap.id, snap.data());
+    const s = g.state;
+    if (g.status !== 'playing') return false;
+    const chess = new Chess(String(s.fen));
+    const turn = chess.turn();
+    const mover = turn === 'w' ? s.white : s.black;
+    if (mover !== me) return false;
+    let move;
+    try {
+      move = chess.move({ from, to, promotion });
+    } catch {
+      return false;
+    }
+    const now = Date.now();
+    const clocks = chessClocks(Number(s.whiteMs), Number(s.blackMs), turn, Number(s.lastMoveAt) || now, true, now);
+    if ((turn === 'w' ? clocks.white : clocks.black) <= 0) return false;
+    const next: Record<string, unknown> = {
+      ...s,
+      fen: chess.fen(),
+      moves: [...((s.moves as string[]) ?? []), move.san],
+      whiteMs: clocks.white,
+      blackMs: clocks.black,
+      lastMoveAt: now,
+      drawOffer: null,
+      lastMove: { from: move.from, to: move.to },
+    };
+    const update: Record<string, unknown> = { state: next, updatedAt: serverTimestamp() };
+    if (chess.isCheckmate()) {
+      update.status = 'finished';
+      update.winners = [me];
+      update.result = 'checkmate';
+    } else if (chess.isDraw() || chess.isStalemate()) {
+      update.status = 'finished';
+      update.winners = [];
+      update.result = chess.isStalemate() ? 'stalemate' : 'draw';
+    }
+    tx.update(ref, update);
+    return true;
+  });
+}
+
+export async function chessResign(id: string, me: string): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const g = toGame(snap.id, snap.data());
+    if (g.status !== 'playing' || !g.players.includes(me)) return;
+    const other = g.players.find((p) => p !== me);
+    tx.update(ref, { status: 'finished', winners: other ? [other] : [], result: 'resigned', updatedAt: serverTimestamp() });
+  });
+}
+
+export async function chessOfferDraw(id: string, me: string): Promise<void> {
+  await updateDoc(doc(db, 'games', id), { 'state.drawOffer': me, updatedAt: serverTimestamp() });
+}
+
+export async function chessAnswerDraw(id: string, me: string, accept: boolean): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const g = toGame(snap.id, snap.data());
+    const offer = g.state.drawOffer;
+    if (!offer || offer === me || !g.players.includes(me)) return;
+    if (accept) tx.update(ref, { status: 'finished', winners: [], result: 'draw', updatedAt: serverTimestamp() });
+    else tx.update(ref, { 'state.drawOffer': null, updatedAt: serverTimestamp() });
+  });
+}
+
+export async function chessClaimTimeout(id: string, me: string): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const g = toGame(snap.id, snap.data());
+    const s = g.state;
+    if (g.status !== 'playing' || !g.players.includes(me)) return;
+    const turn = new Chess(String(s.fen)).turn();
+    const clocks = chessClocks(Number(s.whiteMs), Number(s.blackMs), turn, Number(s.lastMoveAt) || Date.now(), true);
+    const flagged = turn === 'w' ? clocks.white <= 0 : clocks.black <= 0;
+    const loser = turn === 'w' ? s.white : s.black;
+    if (!flagged || loser === me) return;
+    tx.update(ref, { status: 'finished', winners: [me], result: 'time', updatedAt: serverTimestamp() });
+  });
+}
+
+/* Morpion */
+
+export async function morpionMove(id: string, me: string, cell: number): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const g = toGame(snap.id, snap.data());
+    if (g.status !== 'playing') return;
+    const board = ((g.state.board as Cell[]) ?? Array(9).fill('')).slice();
+    const turn = morpionTurn(board);
+    const mover = turn === 'X' ? g.state.x : g.state.o;
+    if (mover !== me || board[cell]) return;
+    board[cell] = turn;
+    const w = morpionWinner(board);
+    const update: Record<string, unknown> = { state: { ...g.state, board, line: w.line }, updatedAt: serverTimestamp() };
+    if (w.winner) {
+      update.status = 'finished';
+      update.winners = w.winner === 'draw' ? [] : [me];
+      update.result = w.winner === 'draw' ? 'draw' : 'line';
+    }
+    tx.update(ref, update);
+  });
+}
+
+/* Loto */
+
+/** Draws the next number. The host's phone draws on time; anyone can take over if the host goes quiet. */
+export async function lotoDraw(id: string, me: string): Promise<void> {
+  await runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const g = toGame(snap.id, snap.data());
+    if (g.status !== 'playing' || !g.players.includes(me)) return;
+    const last = Number(g.state.lastDrawAt) || 0;
+    const now = Date.now();
+    const stale = now - last > LOTO_INTERVAL_MS * 2.5;
+    if (me !== g.hostId && !stale) return;
+    if (now - last < LOTO_INTERVAL_MS - 400) return;
+    const drawn = (g.state.drawn as number[]) ?? [];
+    const n = nextDraw(drawn);
+    if (n == null) {
+      tx.update(ref, { status: 'finished', result: 'All numbers drawn', updatedAt: serverTimestamp() });
+      return;
+    }
+    tx.update(ref, { 'state.drawn': [...drawn, n], 'state.lastDrawAt': now, updatedAt: serverTimestamp() });
+  });
+}
+
+export async function lotoClaim(id: string, me: string, kind: 'quine' | 'carton'): Promise<'won' | 'late' | 'invalid'> {
+  return runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return 'invalid';
+    const g = toGame(snap.id, snap.data());
+    if (g.status !== 'playing' || !g.players.includes(me)) return 'invalid';
+    const drawn = (g.state.drawn as number[]) ?? [];
+    const card = lotoCard(id, me);
+    if (kind === 'quine') {
+      if (g.state.quine) return 'late';
+      if (!hasQuine(card, drawn)) return 'invalid';
+      tx.update(ref, { 'state.quine': me, updatedAt: serverTimestamp() });
+      return 'won';
+    }
+    if (g.state.carton) return 'late';
+    if (!hasCarton(card, drawn)) return 'invalid';
+    const winners = Array.from(new Set([me, ...(g.state.quine ? [String(g.state.quine)] : [])]));
+    tx.update(ref, { 'state.carton': me, status: 'finished', winners, result: 'carton', updatedAt: serverTimestamp() });
+    return 'won';
+  });
+}
+
+/* Room chat (players and watchers) */
+
+export function watchGameChat(id: string, cb: (list: GameChatMessage[]) => void): () => void {
+  return onSnapshot(
+    query(collection(db, 'games', id, 'chat'), orderBy('createdAt', 'desc'), limit(80)),
+    (snap) =>
+      cb(
+        snap.docs
+          .map((d) => {
+            const x = d.data({ serverTimestamps: 'estimate' });
+            return { id: d.id, senderId: str(x.senderId), text: str(x.text), createdAt: ms(x.createdAt) };
+          })
+          .reverse(),
+      ),
+    () => cb([]),
+  );
+}
+
+export async function sendGameChat(id: string, me: string, text: string): Promise<void> {
+  const t = text.trim().slice(0, 500);
+  if (!t) return;
+  await addDoc(collection(db, 'games', id, 'chat'), { senderId: me, text: t, createdAt: serverTimestamp() });
+}
+
+/* Fun points */
+
+export interface ScoreRow {
+  uid: string;
+  points: number;
+  wins: number;
+}
+
+export function watchLeaderboard(month: string, cb: (list: ScoreRow[]) => void): () => void {
+  return onSnapshot(
+    query(collection(db, 'scores', month, 'players'), orderBy('points', 'desc'), limit(10)),
+    (snap) => cb(snap.docs.map((d) => ({ uid: d.id, points: Number(d.data().points) || 0, wins: Number(d.data().wins) || 0 }))),
+    () => cb([]),
+  );
+}

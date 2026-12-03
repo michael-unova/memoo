@@ -1,7 +1,8 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './AppContext';
 import { BottomNav } from './components/BottomNav';
+import { hideBootSplash } from './components/BootSplash';
 import { Spinner } from './components/ui';
 import { configMissing } from './firebase';
 import { Feed } from './screens/Feed';
@@ -18,8 +19,15 @@ const Humeur = lazy(() => import('./screens/Humeur').then((m) => ({ default: m.H
 const About = lazy(() => import('./screens/About').then((m) => ({ default: m.About })));
 const Install = lazy(() => import('./screens/Install').then((m) => ({ default: m.Install })));
 const Admin = lazy(() => import('./screens/Admin').then((m) => ({ default: m.Admin })));
+const Albums = lazy(() => import('./screens/Albums').then((m) => ({ default: m.Albums })));
+const AlbumDetail = lazy(() => import('./screens/Albums').then((m) => ({ default: m.AlbumDetail })));
+const Ideas = lazy(() => import('./screens/Ideas').then((m) => ({ default: m.Ideas })));
+const IdeaDetail = lazy(() => import('./screens/Ideas').then((m) => ({ default: m.IdeaDetail })));
+const Games = lazy(() => import('./screens/Games').then((m) => ({ default: m.Games })));
+const GameRoom = lazy(() => import('./screens/GameRoom').then((m) => ({ default: m.GameRoom })));
+const StoryViewer = lazy(() => import('./screens/StoryViewer').then((m) => ({ default: m.StoryViewer })));
 
-const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/];
+const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/albums(\/[^/]+)?$/, /^\/games$/, /^\/ideas(\/[^/]+)?$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/];
 
 function Removed() {
   const { logout } = useApp();
@@ -39,14 +47,13 @@ function Removed() {
 function Shell() {
   const { user, authReady, me, profileReady } = useApp();
   const loc = useLocation();
+  const ready = authReady && (!user || profileReady);
 
-  if (!authReady || (user && !profileReady)) {
-    return (
-      <div className="splash" style={{ justifyContent: 'center' }}>
-        <div className="spinner" role="status" aria-label="Loading" />
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (ready) hideBootSplash();
+  }, [ready]);
+
+  if (!ready) return <div className="splash" aria-hidden="true" />;
   if (!user) return <SignIn />;
   if (!me) return <Welcome />;
   if (me.status !== 'active') return <Removed />;
@@ -69,6 +76,13 @@ function Shell() {
           <Route path="/about" element={<About />} />
           <Route path="/install" element={<Install />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="/albums" element={<Albums />} />
+          <Route path="/albums/:id" element={<AlbumDetail />} />
+          <Route path="/ideas" element={<Ideas />} />
+          <Route path="/ideas/:id" element={<IdeaDetail />} />
+          <Route path="/games" element={<Games />} />
+          <Route path="/games/:id" element={<GameRoom />} />
+          <Route path="/stories/:uid" element={<StoryViewer />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>
@@ -89,6 +103,9 @@ function SetupNeeded() {
 }
 
 export default function App() {
+  useEffect(() => {
+    if (configMissing.length > 0) hideBootSplash();
+  }, []);
   if (configMissing.length > 0) return <SetupNeeded />;
   return (
     <BrowserRouter>

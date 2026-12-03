@@ -15,13 +15,27 @@ function GoogleG() {
   );
 }
 
+function readBye(): string | null {
+  try {
+    return sessionStorage.getItem('memoo.bye');
+  } catch {
+    return null;
+  }
+}
+
 export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bye] = useState(readBye);
 
   const go = async () => {
     setBusy(true);
     setError(null);
+    try {
+      sessionStorage.removeItem('memoo.bye');
+    } catch {
+      // ignore
+    }
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (e) {
@@ -37,15 +51,31 @@ export function SignIn() {
 
   return (
     <main className="splash">
-      <div className="center">
-        <LogoMark size={150} />
-        <h1 style={{ margin: 0, fontFamily: 'var(--display)', fontSize: 52, letterSpacing: -2, lineHeight: 1 }}>memoo</h1>
-        <p style={{ margin: 0, fontSize: 16, color: '#A9AEBB', lineHeight: 1.5 }}>
-          Have fun and live
-          <br />
-          before you die.
-        </p>
-      </div>
+      {bye !== null ? (
+        <div className="center fade-in">
+          <LogoMark size={110} />
+          <h1 style={{ margin: 0, fontFamily: 'var(--display)', fontSize: 32, letterSpacing: -1, lineHeight: 1.1 }}>
+            See you soon{bye ? ',' : ''}
+            {bye && <br />}
+            {bye}
+          </h1>
+          <p style={{ margin: 0, fontSize: 15, color: '#A9AEBB', lineHeight: 1.5 }}>
+            You're signed out. Everything is saved
+            <br />
+            and waiting for you.
+          </p>
+        </div>
+      ) : (
+        <div className="center">
+          <LogoMark size={150} />
+          <h1 style={{ margin: 0, fontFamily: 'var(--display)', fontSize: 52, letterSpacing: -2, lineHeight: 1 }}>memoo</h1>
+          <p style={{ margin: 0, fontSize: 16, color: '#A9AEBB', lineHeight: 1.5 }}>
+            Have fun and live
+            <br />
+            before you die.
+          </p>
+        </div>
+      )}
       <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {error && (
           <p role="alert" style={{ margin: 0, color: '#FCA5A5', fontSize: 14, textAlign: 'center' }}>
@@ -54,7 +84,7 @@ export function SignIn() {
         )}
         <button className="btn btn-lg btn-block" style={{ background: '#FFFDF9', color: '#1B1F2A' }} onClick={go} disabled={busy}>
           <GoogleG />
-          {busy ? 'Opening Google' : 'Continue with Google'}
+          {busy ? 'Opening Google' : bye !== null ? 'Sign in again' : 'Continue with Google'}
         </button>
         <p style={{ margin: 0, fontSize: 12, color: '#A9AEBB', textAlign: 'center' }}>For our team only. Not an official company app.</p>
       </div>

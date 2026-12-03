@@ -30,6 +30,14 @@ const PATHS = {
   comment: 'M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z',
   chevron: 'M9 5l7 7-7 7',
   clock: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2',
+  game: 'M7 7h10a5 5 0 010 10H7A5 5 0 017 7zM8 10v4M6 12h4M15.5 11.5h.01M17.5 13.5h.01',
+  bulb: 'M9 18h6M10 21h4M12 3a6 6 0 00-4 10.5V16h8v-2.5A6 6 0 0012 3z',
+  trophy: 'M8 4h8v5a4 4 0 01-8 0zM8 6H5a3 3 0 003 4M16 6h3a3 3 0 01-3 4M12 13v4M8 21h8M9 17h6v4H9z',
+  up: 'M6 15l6-6 6 6',
+  down: 'M6 9l6 6 6-6',
+  link: 'M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1',
+  flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
+  upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
 } as const;
 
 export type IconName = keyof typeof PATHS;

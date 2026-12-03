@@ -3,6 +3,8 @@ import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
 import { BackButton, Empty } from '../components/ui';
 import { getInviteCode, removeMember, setInviteCode, setRole } from '../data/users';
+import { uploadSound } from '../data/sounds';
+import { Bubbles } from '../components/Loader';
 import { errorText } from '../data/util';
 import type { Role } from '../data/types';
 
@@ -13,6 +15,11 @@ export function Admin() {
   const { members, toast } = useApp();
   const [code, setCode] = useState('');
   const [loaded, setLoaded] = useState(false);
+  const [song, setSong] = useState<File | null>(null);
+  const [songTitle, setSongTitle] = useState('');
+  const [songArtist, setSongArtist] = useState('');
+  const [songSource, setSongSource] = useState('Pixabay');
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     if (me.role !== 'admin') return;
@@ -62,6 +69,38 @@ export function Admin() {
             </div>
             <span className="hint">New colleagues need this code to join. Change it if it leaks; people already in stay in.</span>
           </div>
+        </div>
+
+        <div className="card stack">
+          <strong>Free music library</strong>
+          <span className="hint">Add royalty-free tracks everyone can put on photos and stories (for example from pixabay.com/music). Only add music whose licence allows it.</span>
+          <input type="file" accept="audio/*" aria-label="Track file" onChange={(e) => setSong(e.target.files?.[0] ?? null)} />
+          <input className="input" placeholder="Track title" aria-label="Track title" maxLength={80} value={songTitle} onChange={(e) => setSongTitle(e.target.value)} />
+          <div className="row">
+            <input className="input grow" placeholder="Artist" aria-label="Artist" maxLength={60} value={songArtist} onChange={(e) => setSongArtist(e.target.value)} />
+            <input className="input grow" placeholder="Source" aria-label="Source" maxLength={120} value={songSource} onChange={(e) => setSongSource(e.target.value)} />
+          </div>
+          <button
+            className="btn btn-dark btn-block"
+            disabled={uploading}
+            onClick={async () => {
+              if (!song || !songTitle.trim()) return toast('Choose a file and a title');
+              setUploading(true);
+              try {
+                await uploadSound(me.uid, { file: song, title: songTitle, artist: songArtist, kind: 'library', source: songSource });
+                setSong(null);
+                setSongTitle('');
+                setSongArtist('');
+                toast('Track added to the library');
+              } catch (e) {
+                toast(errorText(e));
+              } finally {
+                setUploading(false);
+              }
+            }}
+          >
+            {uploading ? <Bubbles size={28} a="#fff" b="#F0743E" /> : 'Add to library'}
+          </button>
         </div>
 
         <div className="section-label">{members.length} members</div>

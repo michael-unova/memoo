@@ -1,8 +1,10 @@
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
+import { getStorage } from 'firebase-admin/storage';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { setGlobalOptions } from 'firebase-functions/v2';
-import { onDocumentCreated, onDocumentDeleted, onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentDeleted, onDocumentUpdated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { logger } from 'firebase-functions';
 
 // Keep this region the same as your Firestore database location.
@@ -165,5 +167,192 @@ export const onPostDeleted = onDocumentDeleted('posts/{postId}', async (event) =
   const ref = db.collection('posts').doc(event.params.postId);
   for (const sub of ['seen', 'reactions', 'comments']) {
     await db.recursiveDelete(ref.collection(sub));
+  }
+});
+
+
+async function deleteFile(path: unknown): Promise<void> {
+  if (typeof path !== 'string' || !path) return;
+  await getStorage().bucket().file(path).delete({ ignoreNotFound: true }).catch(() => undefined);
+}
+
+/* Albums: counters, cover and previews */
+export const onAlbumPhotoCreated = onDocumentCreated('albums/{albumId}/photos/{photoId}', async (event) => {
+  const photo = event.data?.data();
+  if (!photo) return;
+  const ref = db.collection('albums').doc(event.params.albumId);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const previews: unknown[] = Array.isArray(snap.get('previews')) ? snap.get('previews') : [];
+    const contributors: string[] = Array.isArray(snap.get('contributorIds')) ? snap.get('contributorIds') : [];
+    const uploader = String(photo.uploadedBy);
+    const nextContributors = contributors.includes(uploader) ? contributors : [...contributors, uploader];
+    tx.update(ref, {
+      photoCount: FieldValue.increment(1),
+      previews: [photo.image, ...previews].slice(0, 3),
+      cover: snap.get('cover') ?? photo.image,
+      contributorIds: nextContributors,
+      contributorCount: nextContributors.length,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  });
+});
+
+export const onAlbumPhotoDeleted = onDocumentDeleted('albums/{albumId}/photos/{photoId}', async (event) => {
+  const photo = event.data?.data();
+  await deleteFile(photo?.image?.path);
+  const ref = db.collection('albums').doc(event.params.albumId);
+  const snap = await ref.get();
+  if (!snap.exists) return;
+  const latest = await ref.collection('photos').orderBy('createdAt', 'desc').limit(3).get();
+  const previews = latest.docs.map((d) => d.get('image'));
+  await ref.update({
+    photoCount: FieldValue.increment(-1),
+    previews,
+    cover: previews[previews.length - 1] ?? null,
+  });
+});
+
+export const onAlbumDeleted = onDocumentDeleted('albums/{albumId}', async (event) => {
+  const ref = db.collection('albums').doc(event.params.albumId);
+  const photos = await ref.collection('photos').get();
+  await Promise.all(photos.docs.map((d) => deleteFile(d.get('image')?.path)));
+  await db.recursiveDelete(ref.collection('photos'));
+});
+
+/* Ideas: votes and comments */
+export const onIdeaVoteWritten = onDocumentWritten('ideas/{ideaId}/votes/{uid}', async (event) => {
+  const before = event.data?.before.exists ? Number(event.data.before.get('value')) : 0;
+  const after = event.data?.after.exists ? Number(event.data.after.get('value')) : 0;
+  if (before === after) return;
+  const update: Record<string, unknown> = { score: FieldValue.increment(after - before) };
+  const up = (after === 1 ? 1 : 0) - (before === 1 ? 1 : 0);
+  const down = (after === -1 ? 1 : 0) - (before === -1 ? 1 : 0);
+  if (up) update.up = FieldValue.increment(up);
+  if (down) update.down = FieldValue.increment(down);
+  try {
+    await db.collection('ideas').doc(event.params.ideaId).update(update);
+  } catch {
+    // idea deleted
+  }
+});
+
+export const onIdeaCommentCreated = onDocumentCreated('ideas/{ideaId}/comments/{commentId}', async (event) => {
+  const c = event.data?.data();
+  const ref = db.collection('ideas').doc(event.params.ideaId);
+  const idea = await ref.get();
+  if (!idea.exists || !c) return;
+  await ref.update({ commentCount: FieldValue.increment(1) });
+  const author = String(idea.get('authorId'));
+  if (author && author !== c.authorId) {
+    await push([author], {
+      title: `${await nameOf(String(c.authorId))} commented on your idea`,
+      body: clip(String(c.text ?? '')),
+      link: `/ideas/${event.params.ideaId}`,
+      tag: `idea-${event.params.ideaId}`,
+    });
+  }
+});
+
+export const onIdeaCommentDeleted = onDocumentDeleted('ideas/{ideaId}/comments/{commentId}', async (event) => {
+  try {
+    await db.collection('ideas').doc(event.params.ideaId).update({ commentCount: FieldValue.increment(-1) });
+  } catch {
+    // idea deleted
+  }
+});
+
+export const onIdeaDeleted = onDocumentDeleted('ideas/{ideaId}', async (event) => {
+  const ref = db.collection('ideas').doc(event.params.ideaId);
+  await db.recursiveDelete(ref.collection('votes'));
+  await db.recursiveDelete(ref.collection('comments'));
+});
+
+/* Stories: views and clean-up after 24 hours */
+export const onStoryViewCreated = onDocumentCreated('stories/{storyId}/views/{uid}', async (event) => {
+  try {
+    await db.collection('stories').doc(event.params.storyId).update({ viewCount: FieldValue.increment(1) });
+  } catch {
+    // story gone
+  }
+});
+
+export const onStoryDeleted = onDocumentDeleted('stories/{storyId}', async (event) => {
+  await deleteFile(event.data?.get('image')?.path);
+  await db.recursiveDelete(db.collection('stories').doc(event.params.storyId).collection('views'));
+});
+
+export const cleanupStories = onSchedule({ schedule: 'every 60 minutes', timeZone: 'Indian/Antananarivo' }, async () => {
+  const expired = await db.collection('stories').where('expiresAt', '<=', Date.now()).limit(400).get();
+  await Promise.all(expired.docs.map((d) => d.ref.delete()));
+  logger.info('Expired stories removed', { count: expired.size });
+});
+
+/* Games: invites and fun points */
+const POINTS: Record<string, number> = { chess: 30, morpion: 10, lotoQuine: 10, lotoCarton: 30, chessDraw: 10 };
+
+function monthKey(d = new Date()): string {
+  const local = new Date(d.getTime() + 3 * 3600 * 1000); // Madagascar time
+  return `${local.getUTCFullYear()}-${String(local.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+async function award(uid: string, points: number, win: boolean): Promise<void> {
+  if (!uid || points <= 0) return;
+  await db
+    .collection('scores')
+    .doc(monthKey())
+    .collection('players')
+    .doc(uid)
+    .set({ points: FieldValue.increment(points), wins: FieldValue.increment(win ? 1 : 0), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+}
+
+const GAME_LABEL: Record<string, string> = { chess: 'chess', loto: 'loto', morpion: 'morpion' };
+
+export const onGameCreated = onDocumentCreated('games/{gameId}', async (event) => {
+  const g = event.data?.data();
+  if (!g) return;
+  const invited: string[] = Array.isArray(g.invited) ? g.invited : [];
+  if (invited.length === 0) return;
+  await push(invited, {
+    title: `${await nameOf(String(g.hostId))} invites you to play`,
+    body: `Join the ${GAME_LABEL[g.type] ?? 'game'} game now`,
+    link: `/games/${event.params.gameId}`,
+    tag: `game-${event.params.gameId}`,
+  });
+});
+
+export const onGameUpdated = onDocumentUpdated('games/{gameId}', async (event) => {
+  const before = event.data?.before.data();
+  const after = event.data?.after.data();
+  if (!before || !after) return;
+
+  const oldInvited = new Set<string>(Array.isArray(before.invited) ? before.invited : []);
+  const fresh = (Array.isArray(after.invited) ? (after.invited as string[]) : []).filter((u) => !oldInvited.has(u));
+  if (fresh.length && after.status === 'waiting') {
+    await push(fresh, {
+      title: 'You are invited to play',
+      body: `Join the ${GAME_LABEL[after.type] ?? 'game'} game now`,
+      link: `/games/${event.params.gameId}`,
+      tag: `game-${event.params.gameId}`,
+    });
+  }
+
+  // Quine in loto is awarded as soon as it happens.
+  if (after.type === 'loto' && !before.state?.quine && after.state?.quine) {
+    await award(String(after.state.quine), POINTS.lotoQuine, false);
+  }
+
+  if (before.status === 'finished' || after.status !== 'finished') return;
+  const winners: string[] = Array.isArray(after.winners) ? after.winners : [];
+  const players: string[] = Array.isArray(after.players) ? after.players : [];
+  if (after.type === 'chess') {
+    if (winners.length === 0 && after.result !== 'Cancelled by the host' && players.length === 2) {
+      await Promise.all(players.map((u) => award(u, POINTS.chessDraw, false)));
+    } else if (winners[0]) await award(winners[0], POINTS.chess, true);
+  } else if (after.type === 'morpion' && winners[0]) {
+    await award(winners[0], POINTS.morpion, true);
+  } else if (after.type === 'loto' && after.state?.carton) {
+    await award(String(after.state.carton), POINTS.lotoCarton, true);
   }
 });

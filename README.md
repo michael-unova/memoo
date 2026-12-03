@@ -2,9 +2,18 @@
 
 Have fun and live before you die. A lightweight team social app (PWA) built with React, TypeScript, Vite and Firebase.
 
-**Step 1 (this version):** Google sign-in with a team invite code, profiles (photo, preferred name, unique @nickname), feed with post types (Info, Event, Dress code, Urgent for team leads), photos and voice notes, automatic **Seen by** (a post counts as seen after 2 seconds on screen), reactions and comments, private and group chats with sent / delivered / seen / typing, photos of any format (HEIC included) and voice notes in chats, online status, humeur (mood, clears after 24 h), personal calendar, About page, team admin, installable app with push notifications (Android and iPhone).
+**Features**
 
-**Next:** stories, event albums, ideas and votes, music on photos (step 2); real-time games with room chat (step 3).
+- Google sign-in with a team invite code; profiles with photo, preferred name and unique @nickname; animated splash; sign-out confirmation.
+- Feed with post types (Info, Event, Dress code, Urgent for team leads), up to 10 photos, voice notes, songs on photos, Spotify / YouTube links, reactions, comments.
+- Automatic **Seen by**: a post counts as seen after 2 seconds on screen; authors and leads see who has not seen it yet.
+- Private and group chats: sent, delivered, seen, typing, online status, photos of any format (HEIC included), voice notes.
+- Stories (photo + song, 24 hours, viewers list) and **humeur** (mood, clears after 24 hours).
+- Event albums: anyone creates one, everyone adds photos.
+- Ideas per field (Events, Work, Office, Fun) with up / down votes, closing date, status and comments.
+- Music: team artists upload their own songs (rights checkbox); admins add royalty-free library tracks (for example from Pixabay); famous songs through official Spotify / YouTube players.
+- Live games: chess (legal moves, 10-minute clocks, draw offers), loto (90 numbers, Quine and Carton plein), morpion. Anyone can watch, and players and watchers share a room chat. Invitations by notification and monthly fun points.
+- Personal calendar, About page, team admin, installable PWA with push notifications (Android and iPhone).
 
 ## 1. Firebase project (one time)
 
@@ -29,7 +38,7 @@ cd functions && npm install && cd ..
 firebase deploy --only firestore:rules,firestore:indexes,database,storage,functions
 ```
 
-If your Firestore location is not `europe-west1`, change the region in `functions/src/index.ts` first.
+If your Firestore location is not `europe-west1`, change the region in `functions/src/index.ts` first. The `cleanupStories` function runs every hour with Cloud Scheduler (included in the Blaze plan's free quota).
 
 ## 3. Cloudflare Pages
 
@@ -72,6 +81,8 @@ npm run dev
 ```
 
 Checks: `npm run typecheck`, `npm test`, `npm run build`, and `npm --prefix functions run build`.
+
+`smoke/index.html` (open it with `npm run dev`, then `/smoke/index.html?s=feed`) renders each main screen with a fake signed-in member, to check layouts without Firebase.
 
 ## Privacy
 

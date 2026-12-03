@@ -1,35 +1,64 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
 import { Wordmark } from '../components/Logo';
 import { Icon } from '../components/Icon';
+import { PostSkeleton } from '../components/Loader';
+import { NewPostSheet } from '../components/NewPostSheet';
+import { NewStorySheet } from '../components/NewStorySheet';
 import { PostCard } from '../components/PostCard';
+import { PullToRefresh } from '../components/PullToRefresh';
 import { PushBanner } from '../components/PushBanner';
-import { Empty, Spinner } from '../components/ui';
+import { Empty, Sheet } from '../components/ui';
+import { useStories } from '../hooks/useStories';
 import { POST_TYPES, POST_TYPE_ORDER, activeMood, moodStyle, type PostType } from '../lib/catalog';
 import { watchFeed } from '../data/posts';
-import type { Post } from '../data/types';
+import type { Member, Post } from '../data/types';
 
 const PAGE = 20;
+
+function StoryBubble({ member, hasStory, seen, onClick, label, labelColor }: { member: Member; hasStory: boolean; seen: boolean; onClick: () => void; label: string; labelColor?: string }) {
+  return (
+    <button className="story" onClick={onClick}>
+      <span style={{ display: 'inline-flex', borderRadius: '50%', padding: 3, border: `3px solid ${hasStory ? (seen ? 'var(--line-2)' : '#F0743E') : 'transparent'}` }}>
+        <Avatar member={member} size={hasStory ? 54 : 60} showMood={!hasStory} />
+      </span>
+      <span style={labelColor ? { color: labelColor } : undefined}>{label}</span>
+    </button>
+  );
+}
 
 export function Feed() {
   const me = useMe();
   const { members } = useApp();
+  const nav = useNavigate();
   const [filter, setFilter] = useState<PostType | null>(null);
   const [max, setMax] = useState(PAGE);
   const [posts, setPosts] = useState<Post[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [composing, setComposing] = useState(false);
+  const [storyMenu, setStoryMenu] = useState(false);
+  const [newStory, setNewStory] = useState(false);
+  const { byAuthor, allSeen } = useStories();
 
   useEffect(() => {
-    setPosts(null);
     setError(null);
     return watchFeed(filter, max, setPosts, () => setError('Could not load posts. Check your connection.'));
-  }, [filter, max]);
+  }, [filter, max, refreshKey]);
 
-  useEffect(() => setMax(PAGE), [filter]);
+  useEffect(() => {
+    setMax(PAGE);
+    setPosts(null);
+  }, [filter]);
 
-  const withMood = members.filter((m) => m.uid !== me.uid && activeMood(m.mood));
+  const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  const people = members
+    .filter((m) => m.uid !== me.uid && (byAuthor.has(m.uid) || activeMood(m.mood)))
+    .sort((a, b) => Number(byAuthor.has(b.uid) && !allSeen(b.uid)) - Number(byAuthor.has(a.uid) && !allSeen(a.uid)));
+  const myStories = byAuthor.has(me.uid);
 
   return (
     <main className="screen">
@@ -42,57 +71,117 @@ export function Feed() {
         </Link>
       </header>
 
-      <div className="stories" aria-label="Team humeur">
-        <Link to="/humeur" className="story">
-          <span style={{ position: 'relative', display: 'inline-flex' }}>
-            <Avatar member={me} size={60} showMood />
-            <span className="icon-btn" style={{ position: 'absolute', right: -4, bottom: -4, width: 24, height: 24, background: 'var(--teal)', color: '#fff', border: '2px solid var(--sand)' }}>
-              <Icon name="plus" size={12} stroke={3} />
-            </span>
-          </span>
-          <span>Your humeur</span>
-        </Link>
-        {withMood.map((m) => {
-          const s = moodStyle(activeMood(m.mood)!);
-          return (
-            <Link key={m.uid} to={`/u/${m.uid}`} className="story">
-              <Avatar member={m} size={60} showMood />
-              <span style={{ color: s.fg }}>{s.label}</span>
-            </Link>
-          );
-        })}
-      </div>
-
-      <PushBanner />
-
-      <div className="chips" role="tablist" aria-label="Filter posts">
-        <button role="tab" aria-selected={filter === null} className={`chip${filter === null ? ' active' : ''}`} onClick={() => setFilter(null)}>
-          All
-        </button>
-        {POST_TYPE_ORDER.map((t) => {
-          const s = POST_TYPES[t];
-          const on = filter === t;
-          return (
-            <button key={t} role="tab" aria-selected={on} className="chip" style={on ? { background: s.fg, color: '#fff' } : { background: s.bg, color: s.fg }} onClick={() => setFilter(t)}>
-              {s.label}
+      <PullToRefresh onRefresh={refresh}>
+        <div className="stories" aria-label="Stories and humeur">
+          <div className="story" style={{ position: 'relative' }}>
+            <button style={{ border: 0, background: 'none', padding: 0, position: 'relative', display: 'inline-flex' }} onClick={() => setStoryMenu(true)} aria-label="Your story and humeur">
+              <span style={{ display: 'inline-flex', borderRadius: '50%', padding: 3, border: `3px solid ${myStories ? '#F0743E' : 'transparent'}` }}>
+                <Avatar member={me} size={myStories ? 54 : 60} showMood={!myStories} />
+              </span>
+              <span className="icon-btn" style={{ position: 'absolute', right: -2, bottom: -2, width: 24, height: 24, background: 'var(--teal)', color: '#fff', border: '2px solid var(--sand)' }}>
+                <Icon name="plus" size={12} stroke={3} />
+              </span>
             </button>
-          );
-        })}
-      </div>
+            <span>You</span>
+          </div>
+          {people.map((m) => {
+            const has = byAuthor.has(m.uid);
+            const mood = activeMood(m.mood);
+            const s = mood ? moodStyle(mood) : null;
+            return (
+              <StoryBubble
+                key={m.uid}
+                member={m}
+                hasStory={has}
+                seen={allSeen(m.uid)}
+                onClick={() => nav(has ? `/stories/${m.uid}` : `/u/${m.uid}`)}
+                label={s ? s.label : m.preferredName}
+                labelColor={s?.fg}
+              />
+            );
+          })}
+        </div>
 
-      <div className="pad stack">
-        {error && <Empty title="Offline">{error}</Empty>}
-        {!posts && !error && <Spinner />}
-        {posts && posts.length === 0 && (
-          <Empty title={filter ? `No ${POST_TYPES[filter].label.toLowerCase()} posts yet` : 'Nothing here yet'}>Tap + to write the first post.</Empty>
-        )}
-        {posts?.map((p) => <PostCard key={p.id} post={p} />)}
-        {posts && posts.length >= max && (
-          <button className="btn btn-ghost btn-block" onClick={() => setMax((m) => m + PAGE)}>
-            Show older posts
+        <PushBanner />
+
+        <div className="chips" role="tablist" aria-label="Filter posts">
+          <button role="tab" aria-selected={filter === null} className={`chip${filter === null ? ' active' : ''}`} onClick={() => setFilter(null)}>
+            All
           </button>
-        )}
-      </div>
+          {POST_TYPE_ORDER.map((t) => {
+            const s = POST_TYPES[t];
+            const on = filter === t;
+            return (
+              <button key={t} role="tab" aria-selected={on} className="chip" style={on ? { background: s.fg, color: '#fff' } : { background: s.bg, color: s.fg }} onClick={() => setFilter(t)}>
+                {s.label}
+              </button>
+            );
+          })}
+          <Link to="/ideas" className="chip" style={{ background: '#FDF3C7', color: '#7A5A00', textDecoration: 'none' }}>
+            <Icon name="bulb" size={16} /> Ideas
+          </Link>
+        </div>
+
+        <div className="pad stack">
+          {error && <Empty title="Offline">{error}</Empty>}
+          {!posts && !error && (
+            <>
+              <PostSkeleton />
+              <PostSkeleton />
+            </>
+          )}
+          {posts && posts.length === 0 && (
+            <Empty title={filter ? `No ${POST_TYPES[filter].label.toLowerCase()} posts yet` : 'Nothing here yet'}>Tap + to write the first post.</Empty>
+          )}
+          {posts?.map((p) => <PostCard key={p.id} post={p} />)}
+          {posts && posts.length >= max && (
+            <button className="btn btn-ghost btn-block" onClick={() => setMax((m) => m + PAGE)}>
+              Show older posts
+            </button>
+          )}
+        </div>
+      </PullToRefresh>
+
+      <button className="fab" aria-label="New post" onClick={() => setComposing(true)}>
+        <Icon name="plus" size={28} stroke={2.4} />
+      </button>
+      <NewPostSheet open={composing} onClose={() => setComposing(false)} />
+      <NewStorySheet open={newStory} onClose={() => setNewStory(false)} />
+
+      <Sheet open={storyMenu} onClose={() => setStoryMenu(false)} title="Share with the team">
+        <div className="list" style={{ background: 'var(--sand-2)' }}>
+          {myStories && (
+            <button className="list-item" onClick={() => (setStoryMenu(false), nav(`/stories/${me.uid}`))}>
+              <span className="icon-btn" style={{ background: 'var(--clay-soft)', color: 'var(--clay)' }}>
+                <Icon name="eye" />
+              </span>
+              <span className="grow title">See my story and who viewed it</span>
+            </button>
+          )}
+          <button className="list-item" onClick={() => (setStoryMenu(false), setNewStory(true))}>
+            <span className="icon-btn" style={{ background: 'var(--teal-soft)', color: 'var(--teal)' }}>
+              <Icon name="camera" />
+            </span>
+            <span className="grow">
+              <span className="title" style={{ display: 'block' }}>
+                Add a story
+              </span>
+              <span className="sub">A photo with a song, gone after 24 hours</span>
+            </span>
+          </button>
+          <button className="list-item" onClick={() => (setStoryMenu(false), nav('/humeur'))}>
+            <span className="icon-btn" style={{ background: '#FCE7F3', color: '#9D174D' }}>
+              <Icon name="smile" />
+            </span>
+            <span className="grow">
+              <span className="title" style={{ display: 'block' }}>
+                Set my humeur
+              </span>
+              <span className="sub">How you feel today</span>
+            </span>
+          </button>
+        </div>
+      </Sheet>
     </main>
   );
 }
