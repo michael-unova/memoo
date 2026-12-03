@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { DateField } from './Pickers';
-import { PHOTO_ACCEPT } from '../lib/media';
+import { PHOTO_ACCEPT, snapshotFiles } from '../lib/media';
 import { useNavigate } from 'react-router-dom';
 import { Sheet } from './ui';
 import { Icon } from './Icon';
@@ -62,9 +62,9 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
     if (room <= 0) return setError(`Up to ${MAX_POST_IMAGES} photos per post`);
     if (list.length > room) setError(`Up to ${MAX_POST_IMAGES} photos per post`);
     setLoadingPhotos(true);
-    const { photos: added, failed } = await loadPhotos(list.slice(0, room));
+    const { photos: added, failed, reason } = await loadPhotos(list.slice(0, room));
     setLoadingPhotos(false);
-    if (failed) setError(failed === 1 ? 'One photo could not be opened. Try a JPG, PNG, HEIC or screenshot.' : `${failed} photos could not be opened.`);
+    if (failed) setError(failed === 1 ? reason || 'One photo could not be opened.' : `${failed} photos could not be opened. ${reason}`);
     if (added.length) {
       setPhotos((prev) => [...prev, ...added].slice(0, MAX_POST_IMAGES));
       setEditing(true);
@@ -246,9 +246,12 @@ export function NewPostSheet({ open, onClose }: { open: boolean; onClose: () => 
             accept={PHOTO_ACCEPT}
             multiple
             hidden
-            onChange={(e) => {
-              const list = Array.from(e.target.files ?? []);
-              e.target.value = '';
+            onChange={async (e) => {
+              const input = e.target;
+              setLoadingPhotos(true);
+              const list = await snapshotFiles(input.files);
+              input.value = '';
+              setLoadingPhotos(false);
               if (list.length) void addFiles(list);
             }}
           />

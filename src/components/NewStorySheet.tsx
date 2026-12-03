@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PHOTO_ACCEPT } from '../lib/media';
+import { PHOTO_ACCEPT, snapshotFiles } from '../lib/media';
 import { Sheet } from './ui';
 import { Icon } from './Icon';
 import { Bubbles } from './Loader';
@@ -46,7 +46,7 @@ export function NewStorySheet({ open, onClose }: { open: boolean; onClose: () =>
   return (
     <Sheet open={open} onClose={close} title="New story">
       <div className="stack">
-        <input ref={input} type="file" accept={PHOTO_ACCEPT} hidden onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <input ref={input} type="file" accept={PHOTO_ACCEPT} hidden onChange={async (e) => setFile((await snapshotFiles(e.target.files))[0] ?? null)} />
         <button
           onClick={() => input.current?.click()}
           style={{ position: 'relative', border: 0, padding: 0, borderRadius: 20, overflow: 'hidden', background: '#241A35', aspectRatio: '9 / 14', maxHeight: '52dvh', width: '100%', color: '#D9D0EA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}

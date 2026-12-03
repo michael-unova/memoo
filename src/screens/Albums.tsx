@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DateField } from '../components/Pickers';
 import { useAsk } from '../components/Dialog';
-import { PHOTO_ACCEPT } from '../lib/media';
+import { PHOTO_ACCEPT, snapshotFiles } from '../lib/media';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -170,9 +170,9 @@ export function AlbumDetail() {
     );
   }
 
-  const add = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const list = Array.from(files).slice(0, 50);
+  const add = async (files: File[]) => {
+    if (files.length === 0) return;
+    const list = files.slice(0, 50);
     const ok = await addAlbumPhotos(album.id, me.uid, list, (d, t) => setProgress(d < t ? `Adding photo ${d + 1} of ${t}` : null));
     setProgress(null);
     toast(ok === list.length ? `${ok} photo${ok === 1 ? '' : 's'} added` : `${ok} of ${list.length} photos added`);
@@ -209,7 +209,7 @@ export function AlbumDetail() {
         )}
       </header>
       <div className="pad stack">
-        <input ref={input} type="file" accept={PHOTO_ACCEPT} multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ''))} />
+        <input ref={input} type="file" accept={PHOTO_ACCEPT} multiple hidden onChange={async (e) => { const input = e.target; const list = await snapshotFiles(input.files); input.value = ''; void add(list); }} />
         <button className="btn btn-primary btn-lg btn-block" onClick={() => input.current?.click()} disabled={!!progress}>
           {progress ? (
             <>

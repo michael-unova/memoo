@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { PHOTO_ACCEPT } from '../lib/media';
+import { PHOTO_ACCEPT, snapshotFiles } from '../lib/media';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
@@ -130,9 +130,9 @@ export function ChatRoom() {
     });
   };
 
-  const pickImage = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const list = Array.from(files).slice(0, 10);
+  const pickImage = async (files: File[]) => {
+    if (files.length === 0) return;
+    const list = files.slice(0, 10);
     atBottom.current = true;
     for (let i = 0; i < list.length; i++) {
       setUploading(list.length > 1 ? `Sending photo ${i + 1} of ${list.length}` : 'Sending photo');
@@ -323,9 +323,11 @@ export function ChatRoom() {
           accept={PHOTO_ACCEPT}
           multiple
           hidden
-          onChange={(e) => {
-            pickImage(e.target.files);
-            e.target.value = '';
+          onChange={async (e) => {
+            const input = e.target;
+            const list = await snapshotFiles(input.files);
+            input.value = '';
+            void pickImage(list);
           }}
         />
         {recorder.recording ? (

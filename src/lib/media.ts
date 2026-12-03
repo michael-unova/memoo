@@ -91,7 +91,13 @@ async function decodeBlob(blob: Blob): Promise<Decoded> {
       const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image' } as ImageBitmapOptions);
       return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
     } catch {
-      // some browsers read more formats through <img> (TIFF on Safari, SVG everywhere)
+      // A very large camera photo can be too big for the phone's memory: decode it smaller.
+      try {
+        const bmp = await createImageBitmap(blob, { imageOrientation: 'from-image', resizeWidth: 2400, resizeQuality: 'high' } as ImageBitmapOptions);
+        return { source: bmp, width: bmp.width, height: bmp.height, close: () => bmp.close() };
+      } catch {
+        // some browsers read more formats through <img> (TIFF on Safari, SVG everywhere)
+      }
     }
   }
   return decodeWithImg(blob);
@@ -135,6 +141,24 @@ async function decodeTiff(file: Blob): Promise<Decoded> {
 
 const UNREADABLE = 'This photo format cannot be opened. Try a JPG, PNG, HEIC or screenshot.';
 
+/**
+ * Copies picked files into memory straight away. On Android, a file from the picker (Google Photos,
+ * Drive, the gallery) can stop being readable a moment later, for example once the input is reset.
+ */
+export async function snapshotFiles(list: FileList | File[] | null | undefined): Promise<File[]> {
+  const files = Array.from(list ?? []);
+  return Promise.all(
+    files.map(async (f) => {
+      try {
+        const buf = await f.arrayBuffer();
+        return new File([buf], f.name || 'photo', { type: f.type, lastModified: f.lastModified });
+      } catch {
+        return f;
+      }
+    }),
+  );
+}
+
 async function decode(file: Blob & { name?: string }): Promise<Decoded> {
   const kind = await sniff(file);
   try {
@@ -142,7 +166,8 @@ async function decode(file: Blob & { name?: string }): Promise<Decoded> {
     if (kind === 'tiff') return await decodeTiff(file);
     if (kind === 'svg') return await decodeWithImg(file.type ? file : new Blob([file], { type: 'image/svg+xml' }), 1200);
     return await decodeBlob(file);
-  } catch {
+  } catch (err) {
+    console.warn('Photo could not be decoded', { name: file.name, type: file.type, size: file.size, kind, err });
     throw new Error(UNREADABLE);
   }
 }

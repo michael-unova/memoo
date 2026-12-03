@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type React from 'react';
 import { Icon } from './Icon';
 import { Bubbles } from './Loader';
-import { cropFor, makePreview, PHOTO_ACCEPT, type Crop } from '../lib/media';
+import { cropFor, makePreview, PHOTO_ACCEPT, snapshotFiles, type Crop } from '../lib/media';
 
 export type Aspect = 'portrait' | 'square' | 'original';
 const ASPECTS: { id: Aspect; label: string; ratio: number | null }[] = [
@@ -31,18 +31,20 @@ export function photoCrop(p: EditablePhoto, aspect: Aspect): Crop | null {
 }
 
 /** Reads picked files into editable photos. Files that cannot be opened are reported, not added. */
-export async function loadPhotos(files: File[]): Promise<{ photos: EditablePhoto[]; failed: number }> {
+export async function loadPhotos(files: File[]): Promise<{ photos: EditablePhoto[]; failed: number; reason: string }> {
   const photos: EditablePhoto[] = [];
   let failed = 0;
+  let reason = '';
   for (const file of files) {
     try {
       const p = await makePreview(file);
       photos.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, file, preview: p.url, width: p.width, height: p.height, zoom: 1, cx: 0.5, cy: 0.5 });
-    } catch {
+    } catch (e) {
       failed++;
+      if (!reason) reason = e instanceof Error ? e.message : String(e);
     }
   }
-  return { photos, failed };
+  return { photos, failed, reason };
 }
 
 function useViewport() {
@@ -269,8 +271,9 @@ export function PhotoEditor({ photos, aspect, max, onChange, onAdd, onClose }: P
         multiple
         hidden
         onChange={async (e) => {
-          const list = Array.from(e.target.files ?? []);
-          e.target.value = '';
+          const input = e.target;
+          const list = await snapshotFiles(input.files);
+          input.value = '';
           if (!list.length) return;
           setAdding(true);
           await onAdd(list);
