@@ -41,9 +41,9 @@ export function SignIn() {
         <LogoMark size={150} />
         <h1 style={{ margin: 0, fontFamily: 'var(--display)', fontSize: 52, letterSpacing: -2, lineHeight: 1 }}>memoo</h1>
         <p style={{ margin: 0, fontSize: 16, color: '#A9AEBB', lineHeight: 1.5 }}>
-          Your team, your posts,
+          Have fun and live
           <br />
-          your memories.
+          before you die.
         </p>
       </div>
       <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 12 }}>

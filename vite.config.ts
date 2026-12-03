@@ -19,7 +19,7 @@ export default defineConfig({
       manifest: {
         name: 'Memoo',
         short_name: 'Memoo',
-        description: 'Your team, your posts, your memories.',
+        description: 'Have fun and live before you die.',
         lang: 'en',
         start_url: '/',
         scope: '/',

@@ -1,6 +1,6 @@
 # Memoo
 
-Your team, your posts, your memories. A lightweight team social app (PWA) built with React, TypeScript, Vite and Firebase.
+Have fun and live before you die. A lightweight team social app (PWA) built with React, TypeScript, Vite and Firebase.
 
 **Step 1 (this version):** Google sign-in with a team invite code, profiles (photo, preferred name, unique @nickname), feed with post types (Info, Event, Dress code, Urgent for team leads), photos and voice notes, automatic **Seen by** (a post counts as seen after 2 seconds on screen), reactions and comments, private and group chats with sent / delivered / seen / typing, photos of any format (HEIC included) and voice notes in chats, online status, humeur (mood, clears after 24 h), personal calendar, About page, team admin, installable app with push notifications (Android and iPhone).
 
