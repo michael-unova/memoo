@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { lockScroll } from '../lib/scrollLock';
 import type React from 'react';
 import { Icon } from './Icon';
 import { Bubbles } from './Loader';
@@ -87,11 +88,10 @@ export function PhotoEditor({ photos, aspect, max, onChange, onAdd, onClose }: P
       }
     };
     window.addEventListener('keydown', onKey, true);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
     return () => {
       window.removeEventListener('keydown', onKey, true);
-      document.body.style.overflow = prev;
+      unlock();
     };
   }, [onClose]);
 

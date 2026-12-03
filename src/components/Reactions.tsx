@@ -49,6 +49,7 @@ export function ReactionButton({ mine, counts, onReact }: Props) {
         onPointerDown={startHold}
         onPointerUp={endHold}
         onPointerLeave={endHold}
+        onPointerCancel={endHold}
         onContextMenu={(e) => e.preventDefault()}
         onClick={() => {
           if (held.current) return;

@@ -8,41 +8,65 @@ export function PullToRefresh({ onRefresh, children }: { onRefresh: () => Promis
   const [pull, setPull] = useState(0);
   const [busy, setBusy] = useState(false);
   const start = useRef<number | null>(null);
+  const pullRef = useRef(0);
+  const busyRef = useRef(false);
+  const refresh = useRef(onRefresh);
+  refresh.current = onRefresh;
 
   useEffect(() => {
+    const set = (v: number) => {
+      pullRef.current = v;
+      setPull(v);
+    };
     const onStart = (e: TouchEvent) => {
-      if (window.scrollY > 0 || busy) return;
+      // Only from the very top, with one finger, and never from inside a sheet or a scrolling box.
+      const el = e.target as Element | null;
+      if (window.scrollY > 0 || busyRef.current || e.touches.length !== 1 || el?.closest('.sheet, .chat-scroll, .photo-editor, .lightbox, [data-noswipe]')) {
+        start.current = null;
+        return;
+      }
       start.current = e.touches[0].clientY;
     };
     const onMove = (e: TouchEvent) => {
       if (start.current == null) return;
       const d = e.touches[0].clientY - start.current;
-      if (d > 0 && window.scrollY <= 0) setPull(Math.min(110, d * 0.5));
-      else setPull(0);
+      if (d > 0 && window.scrollY <= 0) set(Math.min(110, d * 0.5));
+      else {
+        // The person is scrolling down: let the page scroll normally.
+        start.current = null;
+        if (pullRef.current) set(0);
+      }
     };
     const onEnd = async () => {
-      if (start.current == null) return;
+      if (start.current == null) {
+        if (pullRef.current && !busyRef.current) set(0);
+        return;
+      }
       start.current = null;
-      if (pull >= TRIGGER * 0.8) {
+      if (pullRef.current >= TRIGGER * 0.8) {
+        busyRef.current = true;
         setBusy(true);
-        setPull(64);
+        set(64);
         try {
-          await Promise.all([onRefresh(), new Promise((r) => setTimeout(r, 700))]);
+          await Promise.all([refresh.current(), new Promise((r) => setTimeout(r, 700))]);
         } finally {
+          busyRef.current = false;
           setBusy(false);
-          setPull(0);
+          set(0);
         }
-      } else setPull(0);
+      } else set(0);
     };
     window.addEventListener('touchstart', onStart, { passive: true });
     window.addEventListener('touchmove', onMove, { passive: true });
-    window.addEventListener('touchend', onEnd);
+    window.addEventListener('touchend', onEnd, { passive: true });
+    window.addEventListener('touchcancel', onEnd, { passive: true });
     return () => {
       window.removeEventListener('touchstart', onStart);
       window.removeEventListener('touchmove', onMove);
       window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onEnd);
     };
-  }, [pull, busy, onRefresh]);
+  }, []);
 
   return (
     <>

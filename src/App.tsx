@@ -1,3 +1,4 @@
+import { releaseStaleLocks } from './lib/scrollLock';
 import { lazy, Suspense, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './AppContext';
@@ -54,6 +55,17 @@ function Removed() {
 function Shell() {
   const { user, authReady, me, profileReady } = useApp();
   const loc = useLocation();
+
+  // If the page was left frozen by an overlay that closed while changing screens, free it.
+  useEffect(() => {
+    const t = setTimeout(releaseStaleLocks, 400);
+    const onVisible = () => document.visibilityState === 'visible' && releaseStaleLocks();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [loc.pathname]);
   const ready = authReady && (!user || profileReady);
 
   useEffect(() => {

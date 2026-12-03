@@ -1,3 +1,4 @@
+import { lockScroll } from '../lib/scrollLock';
 import { useEffect, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Icon } from './Icon';
@@ -12,11 +13,10 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const unlock = lockScroll();
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prev;
+      unlock();
     };
   }, [open, onClose]);
   if (!open) return null;
@@ -38,7 +38,11 @@ export function Lightbox({ src, onClose }: { src: string | null; onClose: () => 
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const unlock = lockScroll();
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      unlock();
+    };
   }, [src, onClose]);
   if (!src) return null;
   return (
