@@ -30,7 +30,7 @@ jobs:
       MEMOO_VERSION_CODE: ${{ github.run_number }}
       MEMOO_VERSION_NAME: 1.0.${{ github.run_number }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Check the repository secrets
         env:
@@ -47,7 +47,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -55,13 +55,15 @@ jobs:
       - name: Install
         run: npm ci
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
           cache: gradle
 
-      - uses: android-actions/setup-android@v3
+      # The GitHub Ubuntu runner already has the Android SDK; accept its licences so Gradle can add what it needs.
+      - name: Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
       - name: Firebase config for Android
         env:
