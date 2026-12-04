@@ -1,6 +1,6 @@
 # Builds the signed Memoo Android APK on GitHub, so nothing has to be installed on a laptop.
 # Runs when the Android app itself changes (not for normal web updates, which the app loads live),
-# or by hand from the Actions tab: "Android APK" > "Run workflow".
+# or by hand from the Actions tab: "Android APK" > "Run workflow". The signed APK is published as a release.
 name: Android APK
 
 on:
