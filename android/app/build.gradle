@@ -1,5 +1,9 @@
 apply plugin: 'com.android.application'
 
+// GitHub Actions passes its run number so every APK can update the previous one.
+def memooVersionCode = (System.getenv("MEMOO_VERSION_CODE") ?: "1") as Integer
+def memooVersionName = System.getenv("MEMOO_VERSION_NAME") ?: "1.0"
+
 android {
     namespace = "mg.memoo.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,9 +11,8 @@ android {
         applicationId "mg.memoo.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        // GitHub Actions passes its run number so every APK can update the previous one.
-        versionCode (System.getenv("MEMOO_VERSION_CODE") ?: "1").toInteger()
-        versionName System.getenv("MEMOO_VERSION_NAME") ?: "1.0"
+        versionCode memooVersionCode
+        versionName memooVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
