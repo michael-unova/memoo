@@ -157,6 +157,9 @@ export interface Comment {
   authorId: string;
   text: string;
   createdAt: number | null;
+  /** Top-level comment this one answers (one level of replies), or null. */
+  parentId: string | null;
+  reactions: Record<string, ReactionKind>;
 }
 
 export interface SeenEntry {
@@ -185,6 +188,8 @@ export interface Conversation {
   updatedAt: number | null;
   reads: Record<string, number | null>;
   delivered: Record<string, number | null>;
+  /** Per person: when they deleted the chat from their inbox. Older messages stay hidden for them. */
+  cleared: Record<string, number | null>;
 }
 
 export type MessageKind = 'text' | 'image' | 'voice' | 'system';
@@ -198,6 +203,27 @@ export interface Message {
   voice: VoiceRef | null;
   createdAt: number | null;
   pending: boolean;
+  replyTo: MessageQuote | null;
+  reactions: Record<string, ReactionKind>;
+  deleted: boolean;
+  hiddenFor: string[];
+  story: StoryRef | null;
+}
+
+/** A short copy of the message being answered. */
+export interface MessageQuote {
+  id: string;
+  senderId: string;
+  kind: MessageKind;
+  text: string;
+}
+
+/** The story a message answers or reacts to. */
+export interface StoryRef {
+  storyId: string;
+  authorId: string;
+  url: string;
+  reaction: ReactionKind | null;
 }
 
 export interface CalendarEvent {

@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -10,6 +11,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   type DocumentData,
   type QueryConstraint,
@@ -223,15 +225,26 @@ export function watchComments(postId: string, cb: (list: Comment[]) => void, onE
       cb(
         snap.docs.map((d) => {
           const x = d.data({ serverTimestamps: 'estimate' });
-          return { id: d.id, authorId: str(x.authorId), text: str(x.text), createdAt: ms(x.createdAt) };
+          return { id: d.id, authorId: str(x.authorId), text: str(x.text), createdAt: ms(x.createdAt), parentId: typeof x.parentId === 'string' && x.parentId ? x.parentId : null, reactions: toCommentReactions(x.reactions) };
         }),
       ),
     (e) => onError?.(e),
   );
 }
 
-export async function addComment(postId: string, me: string, text: string): Promise<void> {
-  await addDoc(collection(db, 'posts', postId, 'comments'), { authorId: me, text: text.trim(), createdAt: serverTimestamp() });
+function toCommentReactions(v: unknown): Record<string, ReactionKind> {
+  const out: Record<string, ReactionKind> = {};
+  if (v && typeof v === 'object') for (const [uid, k] of Object.entries(v as Record<string, unknown>)) if ((REACTIONS as readonly string[]).includes(String(k))) out[uid] = k as ReactionKind;
+  return out;
+}
+
+/** Adds a comment, or a reply to the top-level comment `parentId`. */
+export async function addComment(postId: string, me: string, text: string, parentId: string | null = null): Promise<void> {
+  await addDoc(collection(db, 'posts', postId, 'comments'), { authorId: me, text: text.trim(), createdAt: serverTimestamp(), ...(parentId ? { parentId } : {}) });
+}
+
+export async function reactToComment(postId: string, commentId: string, me: string, kind: ReactionKind | null): Promise<void> {
+  await updateDoc(doc(db, 'posts', postId, 'comments', commentId), { [`reactions.${me}`]: kind ?? deleteField() });
 }
 
 export async function deleteComment(postId: string, commentId: string): Promise<void> {

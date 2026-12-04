@@ -114,7 +114,18 @@ export const onMessageCreated = onDocumentCreated('conversations/{cid}/messages/
   const sender: string = msg.senderId;
   const recipients = ((conv.members as string[]) ?? []).filter((u) => u !== sender);
   const senderName = await nameOf(sender);
-  const body = msg.kind === 'image' ? (msg.text ? `Photo: ${clip(msg.text)}` : 'Sent a photo') : msg.kind === 'voice' ? 'Sent a voice note' : clip(String(msg.text ?? ''));
+  const story = msg.story as { reaction?: string | null } | undefined;
+  const body = story?.reaction
+    ? `Reacted ${EMOJI[story.reaction] ?? ''} to your story`
+    : story
+      ? `Replied to your story: ${clip(String(msg.text ?? ''))}`
+      : msg.kind === 'image'
+        ? msg.text
+          ? `Photo: ${clip(msg.text)}`
+          : 'Sent a photo'
+        : msg.kind === 'voice'
+          ? 'Sent a voice note'
+          : clip(String(msg.text ?? ''));
   const isGroup = conv.type === 'group';
   await push(recipients, {
     title: isGroup ? `${senderName} · ${conv.name}` : senderName,
@@ -206,8 +217,13 @@ export const onCommentCreated = onDocumentCreated('posts/{postId}/comments/{comm
   const name = await nameOf(actor);
   const body = clip(String(c.text ?? ''));
   const link = `/post/${event.params.postId}`;
-  const tagged = (await mentioned(String(c.text ?? ''))).filter((u) => u !== author);
-  if (author && author !== actor) {
+  const parentAuthor = c.parentId ? String((await postRef.collection('comments').doc(String(c.parentId)).get()).get('authorId') ?? '') : '';
+  const tagged = (await mentioned(String(c.text ?? ''))).filter((u) => u !== author && u !== parentAuthor);
+  if (parentAuthor && parentAuthor !== actor) {
+    await notify([parentAuthor], { type: 'comment', actorId: actor, text: `${name} replied to your comment: ${body}`, link });
+    await push([parentAuthor], { title: `${name} replied to you`, body, link, tag: `reply-${event.params.commentId}` });
+  }
+  if (author && author !== actor && author !== parentAuthor) {
     await notify([author], { type: 'comment', actorId: actor, text: `${name} commented: ${body}`, link });
     await push([author], { title: `${name} commented`, body, link, tag: `comments-${event.params.postId}` });
   }
@@ -218,11 +234,15 @@ export const onCommentCreated = onDocumentCreated('posts/{postId}/comments/{comm
 });
 
 export const onCommentDeleted = onDocumentDeleted('posts/{postId}/comments/{commentId}', async (event) => {
+  const postRef = db.collection('posts').doc(event.params.postId);
   try {
-    await db.collection('posts').doc(event.params.postId).update({ commentCount: FieldValue.increment(-1) });
+    await postRef.update({ commentCount: FieldValue.increment(-1) });
   } catch {
-    // post already deleted
+    return; // post already deleted
   }
+  // A deleted comment takes its replies with it.
+  const replies = await postRef.collection('comments').where('parentId', '==', event.params.commentId).get();
+  await Promise.all(replies.docs.map((r) => r.ref.delete()));
 });
 
 /* Clean-up when a post is deleted: remove its seen, reactions and comments. */

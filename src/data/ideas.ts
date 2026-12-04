@@ -105,7 +105,7 @@ export function watchIdeaComments(id: string, cb: (list: Comment[]) => void): ()
       cb(
         snap.docs.map((d) => {
           const x = d.data({ serverTimestamps: 'estimate' });
-          return { id: d.id, authorId: str(x.authorId), text: str(x.text), createdAt: ms(x.createdAt) };
+          return { id: d.id, authorId: str(x.authorId), text: str(x.text), createdAt: ms(x.createdAt), parentId: null, reactions: {} };
         }),
       ),
     () => cb([]),

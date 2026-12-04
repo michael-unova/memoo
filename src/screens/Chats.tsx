@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { PHOTO_ACCEPT, snapshotFiles } from '../lib/media';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { Empty, Sheet } from '../components/ui';
-import { createGroup, openDirect } from '../data/chat';
+import { clearConversations, createGroup, openDirect, visibleFor } from '../data/chat';
+import { useAsk } from '../components/Dialog';
 import { errorText } from '../data/util';
 import { dmPeer } from '../lib/ids';
 import { isUnread } from '../lib/status';
@@ -25,27 +26,80 @@ export function useChatTitle() {
 
 export function Chats() {
   const me = useMe();
-  const { conversations, memberById } = useApp();
+  const { conversations, memberById, toast } = useApp();
   const chatTitle = useChatTitle();
+  const ask = useAsk();
   const [picker, setPicker] = useState<'none' | 'direct' | 'group'>('none');
   const [q, setQ] = useState('');
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const hold = useRef<number | null>(null);
+  const held = useRef(false);
+
+  const selecting = selected !== null;
+  const toggle = (id: string) => {
+    const next = new Set(selected ?? []);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelected(next.size ? next : null);
+  };
+  const startHold = (id: string) => {
+    held.current = false;
+    if (hold.current) window.clearTimeout(hold.current);
+    hold.current = window.setTimeout(() => {
+      held.current = true;
+      navigator.vibrate?.(15);
+      toggle(id);
+    }, 450);
+  };
+  const endHold = () => {
+    if (hold.current) window.clearTimeout(hold.current);
+    hold.current = null;
+  };
+  const removeSelected = async () => {
+    if (!selected?.size) return;
+    const n = selected.size;
+    if (!(await ask(`Delete ${n} chat${n > 1 ? 's' : ''}?`, 'Delete', 'They leave your inbox and their messages are hidden for you. The others keep theirs. A new message brings the chat back.'))) return;
+    try {
+      await clearConversations([...selected], me.uid);
+      toast(n > 1 ? `${n} chats deleted` : 'Chat deleted');
+      setSelected(null);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
 
   const filtered = conversations.filter((c) => {
+    if (!visibleFor(c, me.uid)) return false;
     if (!q.trim()) return true;
     return chatTitle(c).title.toLowerCase().includes(q.trim().toLowerCase());
   });
 
   return (
     <main className="screen">
-      <header className="topbar">
-        <h1>Chats</h1>
-        <button className="icon-btn" aria-label="New group" onClick={() => setPicker('group')}>
-          <Icon name="users" size={20} />
-        </button>
-        <button className="icon-btn" style={{ background: 'var(--teal)', color: '#fff' }} aria-label="New message" onClick={() => setPicker('direct')}>
-          <Icon name="edit" size={20} />
-        </button>
-      </header>
+      {selecting ? (
+        <header className="topbar">
+          <button className="icon-btn plain" aria-label="Cancel selection" onClick={() => setSelected(null)}>
+            <Icon name="close" size={22} />
+          </button>
+          <h1 className="grow">{selected!.size} selected</h1>
+          <button className="btn btn-ghost" style={{ height: 40, fontSize: 13 }} onClick={() => setSelected(new Set(filtered.map((c) => c.id)))}>
+            All
+          </button>
+          <button className="icon-btn" style={{ background: '#FEE2E2', color: '#B91C1C' }} aria-label="Delete selected chats" onClick={removeSelected}>
+            <Icon name="trash" size={20} />
+          </button>
+        </header>
+      ) : (
+        <header className="topbar">
+          <h1>Chats</h1>
+          <button className="icon-btn" aria-label="New group" onClick={() => setPicker('group')}>
+            <Icon name="users" size={20} />
+          </button>
+          <button className="icon-btn" style={{ background: 'var(--teal)', color: '#fff' }} aria-label="New message" onClick={() => setPicker('direct')}>
+            <Icon name="edit" size={20} />
+          </button>
+        </header>
+      )}
 
       <div className="pad stack">
         <label className="sr-only" htmlFor="chat-search">
@@ -53,7 +107,8 @@ export function Chats() {
         </label>
         <input id="chat-search" className="input" placeholder="Search chats" value={q} onChange={(e) => setQ(e.target.value)} />
 
-        {conversations.length === 0 ? (
+        {!selecting && filtered.length > 1 && <span className="small muted">Press and hold a chat to select and delete.</span>}
+        {filtered.length === 0 && !q.trim() ? (
           <Empty title="No chats yet">
             <span>Send a message to a colleague or start a group.</span>
             <button className="btn btn-primary" onClick={() => setPicker('direct')}>
@@ -69,7 +124,37 @@ export function Chats() {
               const who = last && c.type === 'group' && last.kind !== 'system' ? `${last.senderId === me.uid ? 'You' : memberById(last.senderId)?.preferredName ?? ''}: ` : last?.senderId === me.uid && last.kind !== 'system' ? 'You: ' : '';
               const sysWho = last?.kind === 'system' ? `${last.senderId === me.uid ? 'You' : memberById(last.senderId)?.preferredName ?? 'Someone'} ` : '';
               return (
-                <Link key={c.id} to={`/chats/${c.id}`} className={`list-item${unread ? ' unread' : ''}`}>
+                <Link
+                  key={c.id}
+                  to={`/chats/${c.id}`}
+                  className={`list-item${unread ? ' unread' : ''}`}
+                  style={selected?.has(c.id) ? { background: 'var(--teal-soft)' } : undefined}
+                  aria-selected={selecting ? selected!.has(c.id) : undefined}
+                  onPointerDown={() => startHold(c.id)}
+                  onPointerUp={endHold}
+                  onPointerLeave={endHold}
+                  onPointerCancel={endHold}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    toggle(c.id);
+                  }}
+                  onClick={(e) => {
+                    if (held.current) {
+                      e.preventDefault();
+                      held.current = false;
+                      return;
+                    }
+                    if (selecting) {
+                      e.preventDefault();
+                      toggle(c.id);
+                    }
+                  }}
+                >
+                  {selecting && (
+                    <span className={`chat-row-select${selected!.has(c.id) ? ' on' : ''}`} aria-hidden="true">
+                      {selected!.has(c.id) && <Icon name="check" size={14} stroke={3} />}
+                    </span>
+                  )}
                   {c.type === 'group' ? (
                     t.photoURL ? (
                       <Avatar name={t.title} photoURL={t.photoURL} size={50} />

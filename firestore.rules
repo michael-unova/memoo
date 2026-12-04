@@ -222,12 +222,17 @@ service cloud.firestore {
       match /comments/{commentId} {
         allow read: if isMember();
         allow create: if isMember()
-          && request.resource.data.keys().hasOnly(['authorId', 'text', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['authorId', 'text', 'createdAt', 'parentId'])
           && request.resource.data.authorId == me()
           && validString(request.resource.data.text, 2000) && request.resource.data.text.size() > 0
-          && request.resource.data.createdAt == request.time;
+          && request.resource.data.createdAt == request.time
+          && (!('parentId' in request.resource.data) || validString(request.resource.data.parentId, 40));
         allow delete: if isMember() && (resource.data.authorId == me() || isAdmin());
-        allow update: if false;
+        // Reactions: each person changes only their own.
+        allow update: if isMember()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([me()])
+          && (!(me() in request.resource.data.reactions) || request.resource.data.reactions[me()] in ['like', 'love', 'haha', 'wow', 'sad', 'thanks']);
       }
     }
 
@@ -458,9 +463,10 @@ service cloud.firestore {
 
       // Sending a message, reading and delivery pointers.
       allow update: if isMember() && inConversation()
-        && changed().hasOnly(['lastMessage', 'updatedAt', 'reads', 'delivered'])
+        && changed().hasOnly(['lastMessage', 'updatedAt', 'reads', 'delivered', 'cleared'])
         && onlyMyPointer('reads')
         && onlyMyPointer('delivered')
+        && onlyMyPointer('cleared')
         && (!('lastMessage' in changed()) || validLastMessage());
 
       // Group admins rename, add or remove members.
@@ -499,11 +505,38 @@ service cloud.firestore {
           && request.resource.data.kind in ['text', 'image', 'voice', 'system']
           && validString(request.resource.data.text, 4000)
           && request.resource.data.createdAt == request.time
-          && request.resource.data.keys().hasOnly(['senderId', 'kind', 'text', 'image', 'voice', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['senderId', 'kind', 'text', 'image', 'voice', 'createdAt', 'replyTo', 'story'])
           && (request.resource.data.kind != 'text' || request.resource.data.text.size() > 0)
           && (request.resource.data.kind != 'image' || request.resource.data.image is map)
-          && (request.resource.data.kind != 'voice' || request.resource.data.voice is map);
-        allow update, delete: if false;
+          && (request.resource.data.kind != 'voice' || request.resource.data.voice is map)
+          && (!('replyTo' in request.resource.data) || (request.resource.data.replyTo is map
+              && request.resource.data.replyTo.keys().hasOnly(['id', 'senderId', 'kind', 'text'])
+              && validString(request.resource.data.replyTo.text, 200)))
+          && (!('story' in request.resource.data) || (request.resource.data.story is map
+              && request.resource.data.story.keys().hasOnly(['storyId', 'authorId', 'url', 'reaction'])
+              && validString(request.resource.data.story.url, 2048)));
+
+        function msgChanged() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+
+        allow update: if isMember() && me() in parent().members && (
+          // React: each person changes only their own reaction, not on a deleted message.
+          (msgChanged().hasOnly(['reactions'])
+            && resource.data.get('deleted', false) == false
+            && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([me()])
+            && (!(me() in request.resource.data.reactions) || request.resource.data.reactions[me()] in ['like', 'love', 'haha', 'wow', 'sad', 'thanks']))
+          // Delete for me: add myself to hiddenFor.
+          || (msgChanged().hasOnly(['hiddenFor'])
+            && request.resource.data.hiddenFor.toSet().difference(resource.data.get('hiddenFor', []).toSet()) == [me()].toSet()
+            && resource.data.get('hiddenFor', []).toSet().difference(request.resource.data.hiddenFor.toSet()).size() == 0)
+          // Delete for everyone: only the sender, and the content is wiped.
+          || (resource.data.senderId == me() && resource.data.kind != 'system'
+            && msgChanged().hasOnly(['deleted', 'text', 'image', 'voice', 'reactions', 'story', 'replyTo'])
+            && request.resource.data.deleted == true && request.resource.data.text == ''
+            && request.resource.data.image == null && request.resource.data.voice == null)
+        );
+        allow delete: if false;
       }
     }
   }

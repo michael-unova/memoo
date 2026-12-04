@@ -8,6 +8,9 @@ import { BubbleLoader } from '../components/Loader';
 import { MusicBar } from '../components/Music';
 import { Sheet } from '../components/ui';
 import { deleteStory, markStoryViewed, watchStoryViews } from '../data/stories';
+import { openDirect, sendText } from '../data/chat';
+import { ReactionRow } from '../components/MessageBits';
+import { REACTION_EMOJI, type ReactionKind } from '../lib/catalog';
 import { errorText } from '../data/util';
 import { markStorySeenLocally, useStories } from '../hooks/useStories';
 import { shortTime } from '../lib/time';
@@ -28,6 +31,11 @@ export function StoryViewer() {
   const [viewers, setViewers] = useState<{ uid: string; at: number | null }[]>([]);
   const [showViewers, setShowViewers] = useState(false);
   const started = useRef(Date.now());
+  const [reply, setReply] = useState('');
+  const [typingReply, setTypingReply] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sentFor, setSentFor] = useState<Record<string, ReactionKind | 'reply'>>({});
   const author = memberById(uid);
   const story = list[Math.min(index, list.length - 1)];
   const mine = uid === me.uid;
@@ -43,7 +51,7 @@ export function StoryViewer() {
   useEffect(() => (mine && story ? watchStoryViews(story.id, setViewers) : undefined), [mine, story?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!story || paused || showViewers) return;
+    if (!story || paused || showViewers || typingReply || picking) return;
     const base = Date.now() - progress * STORY_MS;
     const t = window.setInterval(() => {
       const p = (Date.now() - base) / STORY_MS;
@@ -53,7 +61,35 @@ export function StoryViewer() {
       } else setProgress(p);
     }, 50);
     return () => window.clearInterval(t);
-  }, [story?.id, paused, showViewers]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [story?.id, paused, showViewers, typingReply, picking]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Replies and reactions go to the author as a private message, like Instagram. */
+  const sendToAuthor = async (text: string, reaction: ReactionKind | null) => {
+    if (!story || sending) return;
+    setSending(true);
+    try {
+      const cid = await openDirect(me.uid, uid);
+      await sendText(cid, me.uid, text, { story: { storyId: story.id, authorId: uid, url: story.image.url, reaction } });
+      setSentFor((m) => ({ ...m, [story.id]: reaction ?? 'reply' }));
+      toast(reaction ? `${REACTION_EMOJI[reaction]} sent to ${author?.preferredName ?? 'them'}` : `Reply sent to ${author?.preferredName ?? 'them'}`);
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setSending(false);
+    }
+  };
+  const react = (k: ReactionKind) => {
+    setPicking(false);
+    void sendToAuthor(REACTION_EMOJI[k], k);
+  };
+  const submitReply = () => {
+    const t = reply.trim();
+    if (!t) return;
+    setReply('');
+    setTypingReply(false);
+    (document.activeElement as HTMLElement | null)?.blur();
+    void sendToAuthor(t, null);
+  };
 
   const next = () => {
     if (index < list.length - 1) setIndex((i) => i + 1);
@@ -156,6 +192,40 @@ export function StoryViewer() {
             <button className="btn" style={{ background: 'rgba(255,255,255,0.14)', color: '#fff', alignSelf: 'flex-start' }} onClick={() => setShowViewers(true)}>
               <Icon name="eye" size={18} /> Seen by {viewers.length}
             </button>
+          )}
+          {!mine && picking && <ReactionRow mine={null} onPick={react} dark />}
+          {!mine && (
+            <div className="row" style={{ gap: 8 }}>
+              <label className="sr-only" htmlFor="story-reply">
+                Reply to {author?.preferredName ?? 'this story'}
+              </label>
+              <input
+                id="story-reply"
+                value={reply}
+                maxLength={1000}
+                placeholder={sentFor[story.id] ? 'Sent. Write another message…' : `Reply to ${author?.preferredName ?? 'this story'}…`}
+                onChange={(e) => setReply(e.target.value)}
+                onFocus={() => setTypingReply(true)}
+                onBlur={() => !reply.trim() && setTypingReply(false)}
+                onKeyDown={(e) => e.key === 'Enter' && submitReply()}
+                enterKeyHint="send"
+                style={{ flex: 1, minWidth: 0, height: 46, borderRadius: 23, border: '1.5px solid rgba(255,255,255,0.5)', background: 'rgba(0,0,0,0.35)', color: '#fff', padding: '0 16px', fontSize: 15, outline: 'none' }}
+              />
+              {reply.trim() ? (
+                <button className="icon-btn" style={{ background: 'var(--teal)', color: '#fff' }} aria-label="Send reply" onClick={submitReply} disabled={sending}>
+                  <Icon name="send" size={20} />
+                </button>
+              ) : (
+                <>
+                  <button className="icon-btn" style={{ background: 'rgba(255,255,255,0.14)', color: '#fff', fontSize: 22 }} aria-label="Send love" onClick={() => react('love')} disabled={sending}>
+                    {REACTION_EMOJI.love}
+                  </button>
+                  <button className="icon-btn" style={{ background: picking ? '#fff' : 'rgba(255,255,255,0.14)', color: picking ? '#12101A' : '#fff' }} aria-label="More reactions" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
+                    <Icon name="smile" size={20} />
+                  </button>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>

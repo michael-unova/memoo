@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAsk } from '../components/Dialog';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
@@ -6,7 +6,9 @@ import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
 import { PostCard } from '../components/PostCard';
 import { BackButton, Empty, Spinner } from '../components/ui';
-import { addComment, deleteComment, deletePost, watchComments, watchPost, watchSeen } from '../data/posts';
+import { addComment, deleteComment, deletePost, reactToComment, watchComments, watchPost, watchSeen } from '../data/posts';
+import { ReactionChips, ReactionRow } from '../components/MessageBits';
+import { REACTION_EMOJI, REACTION_LABEL } from '../lib/catalog';
 import { errorText } from '../data/util';
 import { clock, shortTime } from '../lib/time';
 import type { Comment, Post, SeenEntry } from '../data/types';
@@ -23,6 +25,9 @@ export function PostDetail() {
   const [tab, setTab] = useState<'seen' | 'not'>('seen');
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  const [replying, setReplying] = useState<{ parentId: string; name: string } | null>(null);
+  const [reacting, setReacting] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => watchPost(id, setPost, () => setPost(null)), [id]);
   useEffect(() => watchSeen(id, setSeen), [id]);
@@ -56,8 +61,9 @@ export function PostDetail() {
     if (!text.trim()) return;
     setSending(true);
     try {
-      await addComment(post.id, me.uid, text);
+      await addComment(post.id, me.uid, text, replying?.parentId ?? null);
       setText('');
+      setReplying(null);
     } catch (e) {
       toast(errorText(e));
     } finally {
@@ -96,33 +102,102 @@ export function PostDetail() {
         <section className="card stack" aria-label="Comments">
           <strong>Comments</strong>
           {comments.length === 0 && <span className="small muted">No comments yet.</span>}
-          {comments.map((c) => {
-            const a = memberById(c.authorId);
-            return (
-              <div key={c.id} className="row" style={{ alignItems: 'flex-start' }}>
-                <Avatar member={a} size={32} />
-                <div className="grow" style={{ background: 'var(--sand-2)', borderRadius: 14, padding: '8px 12px' }}>
-                  <div className="small" style={{ fontWeight: 700 }}>
-                    {a?.preferredName ?? 'Former member'} <span className="muted" style={{ fontWeight: 400 }}>{shortTime(c.createdAt)}</span>
+          {(() => {
+            const ids = new Set(comments.map((c) => c.id));
+            const tops = comments.filter((c) => !c.parentId || !ids.has(c.parentId));
+            const repliesOf = (id: string) => comments.filter((c) => c.parentId === id);
+            const nameOf = (uid: string) => (uid === me.uid ? 'You' : memberById(uid)?.preferredName ?? 'Former member');
+            const row = (c: Comment, topId: string, isReply: boolean) => {
+              const a = memberById(c.authorId);
+              const mine = c.reactions[me.uid] ?? null;
+              return (
+                <div key={c.id} className="stack" style={{ gap: 4, marginLeft: isReply ? 40 : 0 }}>
+                  <div className="row" style={{ alignItems: 'flex-start' }}>
+                    <Avatar member={a} size={isReply ? 26 : 32} />
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div style={{ background: 'var(--sand-2)', borderRadius: 14, padding: '8px 12px' }}>
+                        <div className="small" style={{ fontWeight: 700 }}>
+                          {a?.preferredName ?? 'Former member'} <span className="muted" style={{ fontWeight: 400 }}>{shortTime(c.createdAt)}</span>
+                        </div>
+                        <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{c.text}</div>
+                      </div>
+                      <div className="row" style={{ gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
+                        <button
+                          className="btn btn-ghost"
+                          style={{ height: 30, padding: '0 8px', fontSize: 12, borderColor: 'transparent', color: mine ? 'var(--teal)' : 'var(--ink-soft)', fontWeight: 700 }}
+                          onClick={() => setReacting(reacting === c.id ? null : c.id)}
+                          aria-expanded={reacting === c.id}
+                        >
+                          {mine ? `${REACTION_EMOJI[mine]} ${REACTION_LABEL[mine]}` : 'React'}
+                        </button>
+                        <button
+                          className="btn btn-ghost"
+                          style={{ height: 30, padding: '0 8px', fontSize: 12, borderColor: 'transparent', color: 'var(--ink-soft)', fontWeight: 700 }}
+                          onClick={() => {
+                            setReplying({ parentId: topId, name: a?.preferredName ?? 'this comment' });
+                            if (isReply && a && c.authorId !== me.uid) setText((t) => (t.startsWith(`@${a.nickname} `) ? t : `@${a.nickname} ${t}`));
+                            input.current?.focus();
+                          }}
+                        >
+                          Reply
+                        </button>
+                        <ReactionChips reactions={c.reactions} me={me.uid} names={nameOf} onToggle={(k) => reactToComment(post.id, c.id, me.uid, mine === k ? null : k).catch((e) => toast(errorText(e)))} />
+                      </div>
+                      {reacting === c.id && (
+                        <ReactionRow
+                          mine={mine}
+                          onPick={(k) => {
+                            setReacting(null);
+                            reactToComment(post.id, c.id, me.uid, mine === k ? null : k).catch((e) => toast(errorText(e)));
+                          }}
+                        />
+                      )}
+                    </div>
+                    {(c.authorId === me.uid || me.role === 'admin') && (
+                      <button
+                        className="icon-btn plain"
+                        style={{ width: 32, height: 32 }}
+                        aria-label="Delete comment"
+                        onClick={async () => {
+                          const n = isReply ? 0 : repliesOf(c.id).length;
+                          if (!(await ask('Delete this comment?', 'Delete', n ? `Its ${n} repl${n > 1 ? 'ies' : 'y'} will be deleted too.` : undefined))) return;
+                          deleteComment(post.id, c.id).catch((e) => toast(errorText(e)));
+                        }}
+                      >
+                        <Icon name="trash" size={16} />
+                      </button>
+                    )}
                   </div>
-                  <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{c.text}</div>
                 </div>
-                {(c.authorId === me.uid || me.role === 'admin') && (
-                  <button className="icon-btn plain" style={{ width: 32, height: 32 }} aria-label="Delete comment" onClick={() => deleteComment(post.id, c.id).catch((e) => toast(errorText(e)))}>
-                    <Icon name="trash" size={16} />
-                  </button>
-                )}
+              );
+            };
+            return tops.map((c) => (
+              <div key={c.id} className="stack" style={{ gap: 6 }}>
+                {row(c, c.id, false)}
+                {repliesOf(c.id).map((r) => row(r, c.id, true))}
               </div>
-            );
-          })}
+            ));
+          })()}
+          {replying && (
+            <div className="row small" style={{ gap: 6, color: 'var(--ink-soft)' }}>
+              <Icon name="reply" size={14} />
+              <span className="grow">
+                Replying to <b>{replying.name}</b>
+              </span>
+              <button className="btn btn-ghost" style={{ height: 28, padding: '0 8px', fontSize: 12 }} onClick={() => setReplying(null)}>
+                Cancel
+              </button>
+            </div>
+          )}
           <div className="row">
             <label className="sr-only" htmlFor="comment">
-              Write a comment
+              {replying ? `Reply to ${replying.name}` : 'Write a comment'}
             </label>
             <input
+              ref={input}
               id="comment"
               className="input grow"
-              placeholder="Write a comment"
+              placeholder={replying ? `Reply to ${replying.name}` : 'Write a comment'}
               value={text}
               maxLength={2000}
               onChange={(e) => setText(e.target.value)}

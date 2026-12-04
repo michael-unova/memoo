@@ -27,6 +27,7 @@ const screens: Record<string, React.LazyExoticComponent<() => JSX.Element>> = {
   notifications: lazy(() => import('../src/screens/Notifications').then((m) => ({ default: m.Notifications }))),
   search: lazy(() => import('../src/screens/Search').then((m) => ({ default: m.Search }))),
   editor: lazy(() => import('./editor').then((m) => ({ default: m.EditorSmoke }))),
+  msgbits: lazy(() => import('./msgbits').then((m) => ({ default: m.MsgBitsSmoke }))),
   adminpeople: lazy(() => import('./admin').then((m) => ({ default: m.AdminSmoke }))),
   admin: lazy(() => import('../src/screens/Admin').then((m) => ({ default: m.Admin }))),
 };

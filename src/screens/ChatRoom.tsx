@@ -7,7 +7,10 @@ import { Icon, Ticks } from '../components/Icon';
 import { VoicePlayer } from '../components/Voice';
 import { BackButton, Empty, Lightbox, MoodChip, Spinner } from '../components/ui';
 import { useRecorder } from '../hooks/useRecorder';
-import { MAX_MESSAGE_LENGTH, markRead, sendImage, sendText, sendVoice, watchConversation, watchMessages } from '../data/chat';
+import { MAX_MESSAGE_LENGTH, deleteMessageForEveryone, deleteMessageForMe, markRead, quoteOf, reactToMessage, sendImage, sendText, sendVoice, watchConversation, watchMessages } from '../data/chat';
+import { MessageActions, QuoteBlock, ReactionChips, SwipeRow } from '../components/MessageBits';
+import { useAsk } from '../components/Dialog';
+import { REACTION_EMOJI } from '../lib/catalog';
 import { setTyping, watchPresence, watchTyping, type Presence } from '../data/presence';
 import { errorText } from '../data/util';
 import { dmPeer } from '../lib/ids';
@@ -38,6 +41,10 @@ export function ChatRoom() {
   const isTyping = useRef(false);
   const lastMarked = useRef(0);
   const recorder = useRecorder(toast);
+  const ask = useAsk();
+  const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [acting, setActing] = useState<Message | null>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => watchConversation(id, setConv, () => setConv(null)), [id]);
   useEffect(
@@ -118,16 +125,38 @@ export function ChatRoom() {
     }
   }, [id, me.uid]);
 
+  const startReply = (m: Message) => {
+    setReplyTo(m);
+    textRef.current?.focus();
+  };
+  const replyExtras = () => (replyTo ? { replyTo: quoteOf(replyTo) } : undefined);
+
   const submitText = () => {
     const v = text.trim();
     if (!v) return;
+    const extras = replyExtras();
+    const was = replyTo;
     setText('');
+    setReplyTo(null);
     stopTyping();
     atBottom.current = true;
-    sendText(id, me.uid, v).catch((e) => {
+    sendText(id, me.uid, v, extras).catch((e) => {
       toast(errorText(e));
       setText(v);
+      setReplyTo(was);
     });
+  };
+
+  const jumpTo = (mid: string) => {
+    const el = document.getElementById(`msg-${mid}`);
+    if (!el) return toast('That message is further up. Load earlier messages to see it.');
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('flash');
+    window.setTimeout(() => el.classList.remove('flash'), 1200);
+  };
+
+  const toggleReaction = (m: Message, k: (typeof m.reactions)[string] | null) => {
+    reactToMessage(id, m.id, me.uid, k).catch((e) => toast(errorText(e)));
   };
 
   const pickImage = async (files: File[]) => {
@@ -137,8 +166,11 @@ export function ChatRoom() {
     for (let i = 0; i < list.length; i++) {
       setUploading(list.length > 1 ? `Sending photo ${i + 1} of ${list.length}` : 'Sending photo');
       try {
-        await sendImage(id, me.uid, list[i], i === 0 ? text : '');
-        if (i === 0) setText('');
+        await sendImage(id, me.uid, list[i], i === 0 ? text : '', i === 0 ? replyExtras() : undefined);
+        if (i === 0) {
+          setText('');
+          setReplyTo(null);
+        }
       } catch (e) {
         toast(errorText(e));
       }
@@ -152,7 +184,8 @@ export function ChatRoom() {
     setUploading('Sending voice note');
     atBottom.current = true;
     try {
-      await sendVoice(id, me.uid, v);
+      await sendVoice(id, me.uid, v, replyExtras());
+      setReplyTo(null);
     } catch (e) {
       toast(errorText(e));
     } finally {
@@ -173,13 +206,16 @@ export function ChatRoom() {
     );
   }
 
+  const cleared = conv.cleared[me.uid] ?? 0;
+  const visible = messages.filter((m) => !m.hiddenFor.includes(me.uid) && !(cleared && m.createdAt != null && m.createdAt <= cleared));
+  const nameOf = (uid: string) => (uid === me.uid ? 'You' : memberById(uid)?.preferredName ?? 'Former member');
   const peerMember = peer ? memberById(peer) : undefined;
   const title = conv.type === 'group' ? conv.name : peerMember?.preferredName ?? 'Former member';
   const typingNames = typing.map((u) => memberById(u)?.preferredName).filter(Boolean) as string[];
 
   // Status line only under my latest message.
   const lastMineIdx = (() => {
-    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].senderId === me.uid && messages[i].kind !== 'system') return i;
+    for (let i = visible.length - 1; i >= 0; i--) if (visible[i].senderId === me.uid && visible[i].kind !== 'system') return i;
     return -1;
   })();
 
@@ -235,8 +271,8 @@ export function ChatRoom() {
             Load earlier messages
           </button>
         )}
-        {messages.map((m, i) => {
-          const prev = messages[i - 1];
+        {visible.map((m, i) => {
+          const prev = visible[i - 1];
           const newDay = m.createdAt != null && (!prev || prev.createdAt == null || !sameDay(new Date(prev.createdAt), new Date(m.createdAt)));
           const mine = m.senderId === me.uid;
           const sender = memberById(m.senderId);
@@ -275,26 +311,45 @@ export function ChatRoom() {
           return (
             <Fragment key={m.id}>
               {newDay && m.createdAt && <div className="day-sep">{dayLabel(m.createdAt)}</div>}
-              <div className={`msg ${mine ? 'mine' : 'theirs'}${firstOfRun ? ' gap' : ''}`}>
+              <div id={`msg-${m.id}`} className={`msg ${mine ? 'mine' : 'theirs'}${firstOfRun ? ' gap' : ''}`}>
                 {!mine && conv.type === 'group' && firstOfRun && (
                   <Link to={`/u/${m.senderId}`} className="sender-name" style={{ color: 'var(--teal-dark)', textDecoration: 'none' }}>
                     {sender?.preferredName ?? 'Former member'}
                   </Link>
                 )}
-                {m.kind === 'image' && m.image ? (
-                  <div className="bubble media">
-                    <button style={{ border: 0, padding: 0, background: 'none', display: 'block' }} onClick={() => setPhoto(m.image!.url)} aria-label="Open photo">
-                      <img src={m.image.url} alt="" loading="lazy" width={m.image.width} height={m.image.height} style={{ aspectRatio: `${m.image.width} / ${m.image.height}` }} />
-                    </button>
-                    {m.text && <div className="caption">{m.text}</div>}
-                  </div>
-                ) : m.kind === 'voice' && m.voice ? (
-                  <div className="bubble" style={{ minWidth: 230 }}>
-                    <VoicePlayer voice={m.voice} />
-                  </div>
-                ) : (
-                  <div className="bubble">{m.text}</div>
-                )}
+                <SwipeRow mine={mine} onReply={() => !m.deleted && startReply(m)} onHold={() => setActing(m)}>
+                  {m.story && !m.deleted && (
+                    <div className="story-ref">
+                      <span className="label">
+                        {m.story.reaction ? (mine ? 'You reacted to their story' : 'Reacted to your story') : mine ? 'You replied to their story' : 'Replied to your story'}
+                      </span>
+                      <StoryThumb url={m.story.url} />
+                      {m.story.reaction && <span className="big-emoji">{REACTION_EMOJI[m.story.reaction]}</span>}
+                    </div>
+                  )}
+                  {m.deleted ? (
+                    <div className="bubble deleted">{mine ? 'You deleted this message' : 'This message was deleted'}</div>
+                  ) : m.story?.reaction ? null : m.kind === 'image' && m.image ? (
+                    <div className="bubble media">
+                      {m.replyTo && <QuoteBlock quote={m.replyTo} name={nameOf(m.replyTo.senderId)} onClick={() => jumpTo(m.replyTo!.id)} dark={mine} />}
+                      <button style={{ border: 0, padding: 0, background: 'none', display: 'block' }} onClick={() => setPhoto(m.image!.url)} aria-label="Open photo">
+                        <img src={m.image.url} alt="" loading="lazy" width={m.image.width} height={m.image.height} style={{ aspectRatio: `${m.image.width} / ${m.image.height}` }} />
+                      </button>
+                      {m.text && <div className="caption">{m.text}</div>}
+                    </div>
+                  ) : m.kind === 'voice' && m.voice ? (
+                    <div className="bubble" style={{ minWidth: 230 }}>
+                      {m.replyTo && <QuoteBlock quote={m.replyTo} name={nameOf(m.replyTo.senderId)} onClick={() => jumpTo(m.replyTo!.id)} dark={mine} />}
+                      <VoicePlayer voice={m.voice} />
+                    </div>
+                  ) : (
+                    <div className="bubble">
+                      {m.replyTo && <QuoteBlock quote={m.replyTo} name={nameOf(m.replyTo.senderId)} onClick={() => jumpTo(m.replyTo!.id)} dark={mine} />}
+                      {m.text}
+                    </div>
+                  )}
+                  {!m.deleted && <ReactionChips reactions={m.reactions} me={me.uid} names={nameOf} onToggle={(k) => toggleReaction(m, m.reactions[me.uid] === k ? null : k)} />}
+                </SwipeRow>
                 <span className="small muted" style={{ padding: '0 4px', fontSize: 10 }}>
                   {m.createdAt ? clock(m.createdAt) : ''}
                 </span>
@@ -316,6 +371,11 @@ export function ChatRoom() {
         {uploading && <div className="system-msg">{uploading}…</div>}
       </div>
 
+      {replyTo && (
+        <div className="composer-reply">
+          <QuoteBlock quote={quoteOf(replyTo)} name={replyTo.senderId === me.uid ? 'Replying to yourself' : `Replying to ${nameOf(replyTo.senderId)}`} onClose={() => setReplyTo(null)} />
+        </div>
+      )}
       <div className="composer">
         <input
           ref={fileInput}
@@ -355,6 +415,7 @@ export function ChatRoom() {
               Message
             </label>
             <textarea
+              ref={textRef}
               id="msg-input"
               rows={1}
               placeholder={`Message ${conv.type === 'group' ? conv.name : title}`}
@@ -382,6 +443,40 @@ export function ChatRoom() {
         )}
       </div>
       <Lightbox src={photo} onClose={() => setPhoto(null)} />
+      <MessageActions
+        message={acting}
+        me={me.uid}
+        onClose={() => setActing(null)}
+        onReact={(k) => acting && toggleReaction(acting, k)}
+        onReply={() => acting && startReply(acting)}
+        onCopy={() => {
+          if (!acting) return;
+          navigator.clipboard?.writeText(acting.text).then(
+            () => toast('Copied'),
+            () => toast('Could not copy'),
+          );
+        }}
+        onDeleteForEveryone={async () => {
+          const m = acting;
+          setActing(null);
+          if (!m || !(await ask('Delete for everyone?', 'Delete', 'The message disappears for everyone in this chat.'))) return;
+          const isLast = messages[messages.length - 1]?.id === m.id;
+          deleteMessageForEveryone(id, m, me.uid, isLast).catch((e) => toast(errorText(e)));
+        }}
+        onDeleteForMe={async () => {
+          const m = acting;
+          setActing(null);
+          if (!m || !(await ask('Delete for you?', 'Delete', 'The message disappears from this chat on your side only.'))) return;
+          deleteMessageForMe(id, m.id, me.uid).catch((e) => toast(errorText(e)));
+        }}
+      />
     </div>
   );
+}
+
+/** The story a message answers. Stories disappear after 24 hours, so the picture can be gone. */
+function StoryThumb({ url }: { url: string }) {
+  const [broken, setBroken] = useState(!url);
+  if (broken) return <span className="small muted">Story no longer available</span>;
+  return <img src={url} alt="Story" loading="lazy" onError={() => setBroken(true)} />;
 }

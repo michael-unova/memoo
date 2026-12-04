@@ -2,6 +2,7 @@ import {
   arrayRemove,
   arrayUnion,
   collection,
+  deleteField,
   doc,
   getDoc,
   limit,
@@ -15,12 +16,14 @@ import {
   writeBatch,
   type DocumentData,
 } from 'firebase/firestore';
-import { db } from '../firebase';
+import { deleteObject, ref } from 'firebase/storage';
+import { db, storage } from '../firebase';
+import { REACTIONS, REACTION_EMOJI, type ReactionKind } from '../lib/catalog';
 import { dmId } from '../lib/ids';
 import { prepareImage, randomName } from '../lib/media';
 import type { VoiceResult } from '../lib/voice';
 import { toImages, toVoice } from './posts';
-import type { Conversation, LastMessage, Message, MessageKind } from './types';
+import type { Conversation, LastMessage, Message, MessageKind, MessageQuote, StoryRef } from './types';
 import { ms, msMap, str, strArr, uploadResumable } from './util';
 
 function toConversation(id: string, d: DocumentData): Conversation {
@@ -40,6 +43,7 @@ function toConversation(id: string, d: DocumentData): Conversation {
     updatedAt: ms(d.updatedAt),
     reads: msMap(d.reads),
     delivered: msMap(d.delivered),
+    cleared: msMap(d.cleared),
   };
 }
 
@@ -153,6 +157,31 @@ export async function renameGroup(id: string, me: string, name: string): Promise
   await batch.commit();
 }
 
+function toReactions(v: unknown): Record<string, ReactionKind> {
+  const out: Record<string, ReactionKind> = {};
+  if (v && typeof v === 'object') {
+    for (const [uid, k] of Object.entries(v as Record<string, unknown>)) if ((REACTIONS as readonly string[]).includes(String(k))) out[uid] = k as ReactionKind;
+  }
+  return out;
+}
+export { toReactions };
+
+function toQuote(v: unknown): MessageQuote | null {
+  if (!v || typeof v !== 'object') return null;
+  const x = v as Record<string, unknown>;
+  if (typeof x.id !== 'string') return null;
+  const k = str(x.kind, 'text');
+  return { id: x.id, senderId: str(x.senderId), kind: (['image', 'voice', 'system'].includes(k) ? k : 'text') as MessageKind, text: str(x.text) };
+}
+
+function toStoryRef(v: unknown): StoryRef | null {
+  if (!v || typeof v !== 'object') return null;
+  const x = v as Record<string, unknown>;
+  if (typeof x.storyId !== 'string') return null;
+  const r = String(x.reaction ?? '');
+  return { storyId: x.storyId, authorId: str(x.authorId), url: str(x.url), reaction: (REACTIONS as readonly string[]).includes(r) ? (r as ReactionKind) : null };
+}
+
 function toMessage(id: string, d: DocumentData, pending: boolean): Message {
   const kind = str(d.kind, 'text');
   return {
@@ -164,6 +193,11 @@ function toMessage(id: string, d: DocumentData, pending: boolean): Message {
     voice: toVoice(d.voice),
     createdAt: ms(d.createdAt),
     pending,
+    replyTo: toQuote(d.replyTo),
+    reactions: toReactions(d.reactions),
+    deleted: d.deleted === true,
+    hiddenFor: strArr(d.hiddenFor),
+    story: toStoryRef(d.story),
   };
 }
 
@@ -181,17 +215,34 @@ export function watchMessages(id: string, max: number, cb: (list: Message[], has
   );
 }
 
-function preview(kind: MessageKind, text: string): string {
+function preview(kind: MessageKind, text: string, story?: StoryRef | null): string {
+  if (story?.reaction) return `Reacted ${REACTION_EMOJI[story.reaction]} to your story`;
+  if (story) return `Replied to your story: ${text}`;
   if (kind === 'image') return text ? `Photo: ${text}` : 'Photo';
   if (kind === 'voice') return 'Voice note';
   return text;
 }
 
-async function send(id: string, me: string, data: Record<string, unknown>, kind: MessageKind, text: string): Promise<void> {
+/** Extras a message can carry: the message it answers, or the story it answers. */
+export interface SendExtras {
+  replyTo?: MessageQuote | null;
+  story?: StoryRef | null;
+}
+
+/** A short copy of a message, kept inside the reply so it still reads well if the original is deleted. */
+export function quoteOf(m: Message): MessageQuote {
+  const text = m.kind === 'image' ? m.text || 'Photo' : m.kind === 'voice' ? 'Voice note' : m.text;
+  return { id: m.id, senderId: m.senderId, kind: m.kind, text: text.slice(0, 160) };
+}
+
+async function send(id: string, me: string, data: Record<string, unknown>, kind: MessageKind, text: string, extras: SendExtras = {}): Promise<void> {
   const batch = writeBatch(db);
-  batch.set(doc(collection(db, 'conversations', id, 'messages')), { ...data, senderId: me, kind, text, createdAt: serverTimestamp() });
+  const extra: Record<string, unknown> = {};
+  if (extras.replyTo) extra.replyTo = extras.replyTo;
+  if (extras.story) extra.story = extras.story;
+  batch.set(doc(collection(db, 'conversations', id, 'messages')), { ...data, ...extra, senderId: me, kind, text, createdAt: serverTimestamp() });
   batch.update(doc(db, 'conversations', id), {
-    lastMessage: { text: preview(kind, text).slice(0, 120), senderId: me, kind, at: serverTimestamp() },
+    lastMessage: { text: preview(kind, text, extras.story).slice(0, 120), senderId: me, kind, at: serverTimestamp() },
     updatedAt: serverTimestamp(),
     [`reads.${me}`]: serverTimestamp(),
   });
@@ -200,21 +251,59 @@ async function send(id: string, me: string, data: Record<string, unknown>, kind:
 
 export const MAX_MESSAGE_LENGTH = 4000;
 
-export function sendText(id: string, me: string, text: string): Promise<void> {
-  return send(id, me, {}, 'text', text.trim().slice(0, MAX_MESSAGE_LENGTH));
+export function sendText(id: string, me: string, text: string, extras?: SendExtras): Promise<void> {
+  return send(id, me, {}, 'text', text.trim().slice(0, MAX_MESSAGE_LENGTH), extras);
 }
 
-export async function sendImage(id: string, me: string, file: File, caption: string): Promise<void> {
+export async function sendImage(id: string, me: string, file: File, caption: string, extras?: SendExtras): Promise<void> {
   const img = await prepareImage(file);
   const path = `chats/${id}/${me}/${randomName(img.ext)}`;
   const url = await uploadResumable(path, img.blob, img.contentType);
-  await send(id, me, { image: { url, path, width: img.width, height: img.height } }, 'image', caption.trim().slice(0, 1000));
+  await send(id, me, { image: { url, path, width: img.width, height: img.height } }, 'image', caption.trim().slice(0, 1000), extras);
 }
 
-export async function sendVoice(id: string, me: string, v: VoiceResult): Promise<void> {
+export async function sendVoice(id: string, me: string, v: VoiceResult, extras?: SendExtras): Promise<void> {
   const path = `chats/${id}/${me}/${randomName(v.ext)}`;
   const url = await uploadResumable(path, v.blob, v.contentType);
-  await send(id, me, { voice: { url, path, seconds: Math.round(v.seconds * 10) / 10, contentType: v.contentType, peaks: v.peaks } }, 'voice', '');
+  await send(id, me, { voice: { url, path, seconds: Math.round(v.seconds * 10) / 10, contentType: v.contentType, peaks: v.peaks } }, 'voice', '', extras);
+}
+
+/* Reactions, deleting and clearing */
+
+export async function reactToMessage(cid: string, mid: string, me: string, kind: ReactionKind | null): Promise<void> {
+  await updateDoc(doc(db, 'conversations', cid, 'messages', mid), { [`reactions.${me}`]: kind ?? deleteField() });
+}
+
+/** Removes a message for everyone (only its sender). The bubble stays as "This message was deleted". */
+export async function deleteMessageForEveryone(cid: string, m: Message, me: string, isLast: boolean): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'conversations', cid, 'messages', m.id), { deleted: true, text: '', image: null, voice: null, reactions: {}, story: null, replyTo: null });
+  if (isLast) batch.update(doc(db, 'conversations', cid), { lastMessage: { text: 'Message deleted', senderId: me, kind: 'text', at: serverTimestamp() } });
+  await batch.commit();
+  const path = m.image?.path ?? m.voice?.path;
+  if (path) await deleteObject(ref(storage, path)).catch(() => undefined);
+}
+
+/** Hides a message on my side only. */
+export async function deleteMessageForMe(cid: string, mid: string, me: string): Promise<void> {
+  await updateDoc(doc(db, 'conversations', cid, 'messages', mid), { hiddenFor: arrayUnion(me) });
+}
+
+/** Deletes chats from my inbox. They come back when someone sends a new message, without the old ones. */
+export async function clearConversations(ids: string[], me: string): Promise<void> {
+  for (let i = 0; i < ids.length; i += 400) {
+    const batch = writeBatch(db);
+    ids.slice(i, i + 400).forEach((id) => batch.update(doc(db, 'conversations', id), { [`cleared.${me}`]: serverTimestamp(), [`reads.${me}`]: serverTimestamp() }));
+    await batch.commit();
+  }
+}
+
+/** Whether a chat should show in my inbox (not deleted by me since its last message). */
+export function visibleFor(c: Conversation, me: string): boolean {
+  const cleared = c.cleared[me];
+  if (!cleared) return true;
+  const last = c.lastMessage?.at ?? c.updatedAt ?? 0;
+  return last > cleared;
 }
 
 export async function markRead(id: string, me: string): Promise<void> {
