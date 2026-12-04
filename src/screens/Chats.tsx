@@ -140,7 +140,7 @@ export function Chats() {
                 <Link
                   key={c.id}
                   to={`/chats/${c.id}`}
-                  className={`list-item${unread ? ' unread' : ''}`}
+                  className={`list-item chat-row${unread ? ' unread' : ''}`}
                   style={selected?.has(c.id) ? { background: 'var(--teal-soft)' } : undefined}
                   aria-selected={selecting ? selected!.has(c.id) : undefined}
                   onPointerDown={() => startHold(c.id)}
@@ -148,7 +148,12 @@ export function Chats() {
                   onPointerLeave={endHold}
                   onPointerCancel={endHold}
                   onContextMenu={(e) => {
+                    // Android also fires this after a long press: the hold already selected the chat,
+                    // so only act when the hold did not (a right-click on a computer).
                     e.preventDefault();
+                    endHold();
+                    if (held.current) return;
+                    held.current = true;
                     toggle(c.id);
                   }}
                   onClick={(e) => {

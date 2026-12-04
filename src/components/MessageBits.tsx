@@ -73,7 +73,11 @@ export function SwipeRow({ mine, onReply, onHold, children }: { mine: boolean; o
         }
       }}
       onContextMenu={(e) => {
+        // Android fires this after a long press too: open the actions only once.
         e.preventDefault();
+        clearHold();
+        if (held.current) return;
+        held.current = true;
         onHold();
       }}
     >
