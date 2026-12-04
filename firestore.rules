@@ -425,7 +425,7 @@ service cloud.firestore {
 
       function onlyMyPointer(field) {
         return !(field in changed())
-          || request.resource.data[field].diff(resource.data[field]).affectedKeys().hasOnly([me()]);
+          || request.resource.data[field].diff(resource.data.get(field, {})).affectedKeys().hasOnly([me()]);
       }
 
       function validLastMessage() {
@@ -468,7 +468,7 @@ service cloud.firestore {
         && onlyMyPointer('delivered')
         && onlyMyPointer('cleared')
         && onlyMyPointer('unread')
-        && (!('unread' in changed()) || request.resource.data.unread[me()] == 0)
+        && (!('unread' in changed()) || request.resource.data.unread.get(me(), 0) == 0)
         && (!('lastMessage' in changed()) || validLastMessage());
 
       // Group admins rename, add or remove members.
