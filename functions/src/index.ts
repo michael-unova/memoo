@@ -25,26 +25,43 @@ interface PushMessage {
   urgent?: boolean;
 }
 
-async function tokensFor(uids: string[]): Promise<{ token: string; uid: string }[]> {
-  const out: { token: string; uid: string }[] = [];
+async function tokensFor(uids: string[]): Promise<{ token: string; uid: string; app: boolean }[]> {
+  const out: { token: string; uid: string; app: boolean }[] = [];
   for (let i = 0; i < uids.length; i += 20) {
     const chunk = uids.slice(i, i + 20);
     const snaps = await Promise.all(chunk.map((uid) => db.collection('users').doc(uid).collection('tokens').get()));
-    snaps.forEach((s, j) => s.docs.forEach((d) => out.push({ token: d.id, uid: chunk[j] })));
+    snaps.forEach((s, j) => s.docs.forEach((d) => out.push({ token: d.id, uid: chunk[j], app: d.get('platform') === 'android-app' })));
   }
   return out;
 }
 
 async function push(uids: string[], msg: PushMessage): Promise<void> {
   if (uids.length === 0) return;
-  const targets = await tokensFor(uids);
-  for (let i = 0; i < targets.length; i += 500) {
-    const batch = targets.slice(i, i + 500);
-    const res = await getMessaging().sendEachForMulticast({
-      tokens: batch.map((t) => t.token),
-      data: { title: msg.title, body: msg.body, link: msg.link, tag: msg.tag, urgent: msg.urgent ? '1' : '0' },
-      webpush: { headers: { Urgency: msg.urgent ? 'high' : 'normal', TTL: '86400' } },
-    });
+  const all = await tokensFor(uids);
+  const data = { title: msg.title, body: msg.body, link: msg.link, tag: msg.tag, urgent: msg.urgent ? '1' : '0' };
+  // Browsers get data only (the service worker draws the notification); the Android app gets a real notification.
+  for (const group of [all.filter((t) => !t.app), all.filter((t) => t.app)]) {
+  for (let i = 0; i < group.length; i += 500) {
+    const batch = group.slice(i, i + 500);
+    const isApp = batch[0]?.app === true;
+    const res = await getMessaging().sendEachForMulticast(
+      isApp
+        ? {
+            tokens: batch.map((t) => t.token),
+            data,
+            notification: { title: msg.title, body: msg.body },
+            android: {
+              priority: 'high',
+              ttl: 86400 * 1000,
+              notification: { channelId: msg.urgent ? 'urgent' : 'memoo', tag: msg.tag, icon: 'ic_stat_memoo', color: '#0E7C66', defaultSound: true, notificationCount: 1 },
+            },
+          }
+        : {
+            tokens: batch.map((t) => t.token),
+            data,
+            webpush: { headers: { Urgency: msg.urgent ? 'high' : 'normal', TTL: '86400' } },
+          },
+    );
     const dead: Promise<unknown>[] = [];
     res.responses.forEach((r, j) => {
       const code = r.error?.code ?? '';
@@ -54,6 +71,7 @@ async function push(uids: string[], msg: PushMessage): Promise<void> {
       }
     });
     await Promise.all(dead);
+  }
   }
 }
 

@@ -1,6 +1,7 @@
 import { releaseStaleLocks } from './lib/scrollLock';
+import { startNativeApp } from './data/nativeApp';
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { AppProvider, useApp } from './AppContext';
 import { BottomNav } from './components/BottomNav';
 import { hideBootSplash } from './components/BootSplash';
@@ -53,8 +54,12 @@ function Removed() {
 }
 
 function Shell() {
-  const { user, authReady, me, profileReady } = useApp();
+  const { user, authReady, me, profileReady, toast } = useApp();
   const loc = useLocation();
+  const navigate = useNavigate();
+
+  // Android app: back button and notification taps.
+  useEffect(() => startNativeApp(navigate, toast), [navigate, toast]);
 
   // If the page was left frozen by an overlay that closed while changing screens, free it.
   useEffect(() => {

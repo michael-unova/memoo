@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { signInWithPopup, signInWithRedirect } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithCredential, signInWithPopup, signInWithRedirect } from 'firebase/auth';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import { hasPlugin, isNativeApp } from '../lib/native';
 import { auth, googleProviderFor } from '../firebase';
 import { LogoMark } from '../components/Logo';
 import { errorText } from '../data/util';
@@ -35,6 +37,20 @@ export function SignIn() {
       sessionStorage.removeItem('memoo.bye');
     } catch {
       // ignore
+    }
+    if (isNativeApp && hasPlugin('FirebaseAuthentication')) {
+      // Android app: the phone's own Google account picker, then the same Firebase sign-in as the web app.
+      try {
+        const res = await FirebaseAuthentication.signInWithGoogle({ skipNativeAuth: true });
+        const idToken = res.credential?.idToken;
+        if (!idToken) throw new Error('Google did not return an account. Try again.');
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken, res.credential?.accessToken));
+      } catch (e) {
+        const msg = (e as { message?: string }).message ?? '';
+        setError(/cancel/i.test(msg) ? null : errorText(e));
+        setBusy(false);
+      }
+      return;
     }
     try {
       // After signing out, let the person pick an account; otherwise sign in with one tap.

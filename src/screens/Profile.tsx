@@ -1,3 +1,4 @@
+import { isNativeApp } from '../lib/native';
 import { TITLES } from '../lib/catalog';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -162,7 +163,7 @@ export function Profile() {
           <div className="list">
             <Row icon="smile" label="Set my humeur" to="/humeur" />
             <Row icon="bell" label={push === 'on' ? 'Notifications: on' : 'Turn on notifications'} onClick={togglePush} />
-            <Row icon="share" label="Install Memoo on my phone" to="/install" />
+            {!isNativeApp && <Row icon="share" label="Install Memoo on my phone" to="/install" />}
             <Row icon="info" label="About Memoo" to="/about" />
             {me.role === 'admin' && <Row icon="shield" label="Team admin" to="/admin" />}
             <Row icon="logout" label="Sign out" onClick={() => setConfirmOut(true)} tone="#A11D1D" />

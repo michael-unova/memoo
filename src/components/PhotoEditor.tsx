@@ -206,7 +206,7 @@ export function PhotoEditor({ photos, aspect, max, onChange, onAdd, onClose }: P
         </div>
       </div>
 
-      <div className="stack" style={{ padding: '10px 12px calc(12px + env(safe-area-inset-bottom))', gap: 10 }}>
+      <div className="stack" style={{ padding: '10px 12px calc(12px + var(--safe-bottom))', gap: 10 }}>
         <div className="row" style={{ justifyContent: 'center', gap: 8 }} role="radiogroup" aria-label="Photo shape">
           {ASPECTS.map((a) => (
             <button

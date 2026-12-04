@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { auth, keepStorage } from './firebase';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import { hasPlugin } from './lib/native';
 import { watchMember, watchMembers } from './data/users';
 import { watchMyConversations, markDelivered } from './data/chat';
 import { startPresence } from './data/presence';
@@ -130,6 +132,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // private mode: the goodbye screen is optional
     }
     await signOut(auth);
+    if (hasPlugin('FirebaseAuthentication')) await FirebaseAuthentication.signOut().catch(() => undefined);
   }, [user, me]);
 
   const value: AppState = {

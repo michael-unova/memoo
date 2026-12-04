@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Memoo</string>
+    <string name="title_activity_main">Memoo</string>
+    <string name="package_name">mg.memoo.app</string>
+    <string name="custom_url_scheme">mg.memoo.app</string>
+</resources>
