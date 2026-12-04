@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { signInWithPopup, signInWithRedirect } from 'firebase/auth';
-import { auth, googleProvider } from '../firebase';
+import { auth, googleProviderFor } from '../firebase';
 import { LogoMark } from '../components/Logo';
 import { errorText } from '../data/util';
 
@@ -37,11 +37,12 @@ export function SignIn() {
       // ignore
     }
     try {
-      await signInWithPopup(auth, googleProvider);
+      // After signing out, let the person pick an account; otherwise sign in with one tap.
+      await signInWithPopup(auth, googleProviderFor(bye !== null));
     } catch (e) {
       const code = (e as { code?: string }).code ?? '';
       if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-        await signInWithRedirect(auth, googleProvider);
+        await signInWithRedirect(auth, googleProviderFor(bye !== null));
         return;
       }
       setError(errorText(e));

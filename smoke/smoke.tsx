@@ -13,7 +13,11 @@ const state: AppState = {
   user: { uid: 'me', email: 'me@example.com' } as AppState['user'],
   authReady: true, me, profileReady: true, members: [me, fanja],
   memberById: (u) => [me, fanja].find((m) => m.uid === u),
-  conversations: [], unreadChats: 1, notes: [{ id: 'n1', type: 'urgent', actorId: 'fanja', text: 'Fanja posted an Urgent: Systems update at 13:00', link: '/', image: null, read: false, createdAt: Date.now() - 120000 }, { id: 'n2', type: 'reaction', actorId: 'fanja', text: 'Fanja reacted \u2764\uFE0F to your post', link: '/', image: null, read: true, createdAt: Date.now() - 86400000 }], unreadNotes: 1, toast: (t) => console.log('toast', t), logout: async () => undefined,
+  conversations: [
+    { id: 'fanja_me', type: 'dm', members: ['fanja', 'me'], admins: [], name: '', photoURL: null, createdBy: 'me', lastMessage: { text: 'See you at 13:00!', senderId: 'fanja', kind: 'text', at: Date.now() - 60000 }, updatedAt: Date.now() - 60000, reads: { me: Date.now() - 3600000 }, delivered: {}, cleared: {}, unread: { me: 4 } },
+    { id: 'g_team', type: 'group', members: ['fanja', 'me', 'toky'], admins: ['me'], name: 'Night Owls', photoURL: null, createdBy: 'me', lastMessage: { text: 'Pizza on Friday?', senderId: 'me', kind: 'text', at: Date.now() - 300000 }, updatedAt: Date.now() - 300000, reads: { me: Date.now(), fanja: Date.now() }, delivered: {}, cleared: {}, unread: {} },
+    { id: 'me_toky', type: 'dm', members: ['me', 'toky'], admins: [], name: '', photoURL: null, createdBy: 'me', lastMessage: { text: 'Thanks', senderId: 'me', kind: 'text', at: Date.now() - 900000 }, updatedAt: Date.now() - 900000, reads: { me: Date.now() }, delivered: { toky: Date.now() }, cleared: {}, unread: {} },
+  ], unreadChats: 1, unreadMessages: 4, notes: [{ id: 'n1', type: 'urgent', actorId: 'fanja', text: 'Fanja posted an Urgent: Systems update at 13:00', link: '/', image: null, read: false, createdAt: Date.now() - 120000 }, { id: 'n2', type: 'reaction', actorId: 'fanja', text: 'Fanja reacted \u2764\uFE0F to your post', link: '/', image: null, read: true, createdAt: Date.now() - 86400000 }], unreadNotes: 1, toast: (t) => console.log('toast', t), logout: async () => undefined,
 };
 const screens: Record<string, React.LazyExoticComponent<() => JSX.Element>> = {
   feed: lazy(() => import('../src/screens/Feed').then((m) => ({ default: m.Feed }))),

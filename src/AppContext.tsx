@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
-import { auth } from './firebase';
+import { auth, keepStorage } from './firebase';
 import { watchMember, watchMembers } from './data/users';
 import { watchMyConversations, markDelivered } from './data/chat';
 import { startPresence } from './data/presence';
 import { disablePush, refreshPush } from './data/push';
-import { isUnread } from './lib/status';
 import { watchNotifications, type Note } from './data/notifications';
+import { unreadCount } from './lib/status';
 import type { Conversation, Member } from './data/types';
 
 interface AppState {
@@ -18,6 +18,8 @@ interface AppState {
   memberById: (uid: string) => Member | undefined;
   conversations: Conversation[];
   unreadChats: number;
+  /** All new messages across chats, for the Chats badge. */
+  unreadMessages: number;
   notes: Note[];
   unreadNotes: number;
   toast: (text: string) => void;
@@ -45,6 +47,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       onAuthStateChanged(auth, (u) => {
         setUser(u);
         setAuthReady(true);
+        if (u) keepStorage();
         if (!u) {
           setMe(null);
           setProfileReady(true);
@@ -105,13 +108,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const byId = useMemo(() => new Map(members.map((m) => [m.uid, m])), [members]);
   const memberById = useCallback((uid: string) => (me && uid === me.uid ? me : byId.get(uid)), [byId, me]);
 
-  const unreadChats = useMemo(
-    () =>
-      user
-        ? conversations.filter((c) => isUnread(c.lastMessage?.at, c.lastMessage?.senderId, c.reads[user.uid], user.uid)).length
-        : 0,
-    [conversations, user],
-  );
+  const [unreadChats, unreadMessages] = useMemo(() => {
+    if (!user) return [0, 0];
+    const counts = conversations.map((c) => unreadCount(c, user.uid)).filter((n) => n > 0);
+    return [counts.length, counts.reduce((a, b) => a + b, 0)];
+  }, [conversations, user]);
 
   const unreadNotes = useMemo(() => notes.filter((n) => !n.read).length, [notes]);
 
@@ -140,6 +141,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     memberById,
     conversations,
     unreadChats,
+    unreadMessages,
     notes,
     unreadNotes,
     toast,

@@ -127,6 +127,12 @@ export const onMessageCreated = onDocumentCreated('conversations/{cid}/messages/
           ? 'Sent a voice note'
           : clip(String(msg.text ?? ''));
   const isGroup = conv.type === 'group';
+  // Count new messages for each recipient (they reset their own count to 0 when they read the chat).
+  if (recipients.length) {
+    const inc: Record<string, FieldValue> = {};
+    recipients.forEach((u) => (inc[`unread.${u}`] = FieldValue.increment(1)));
+    await db.collection('conversations').doc(cid).update(inc).catch((err) => logger.warn('unread count failed', { cid, err: String(err) }));
+  }
   await push(recipients, {
     title: isGroup ? `${senderName} · ${conv.name}` : senderName,
     body,

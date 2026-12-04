@@ -3,13 +3,13 @@ import { PHOTO_ACCEPT, snapshotFiles } from '../lib/media';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
-import { Icon } from '../components/Icon';
+import { Icon, Ticks } from '../components/Icon';
 import { Empty, Sheet } from '../components/ui';
-import { clearConversations, createGroup, openDirect, visibleFor } from '../data/chat';
+import { clearConversations, createGroup, openDirect, unreadCount, visibleFor } from '../data/chat';
+import { directStatus, seenByMembers } from '../lib/status';
 import { useAsk } from '../components/Dialog';
 import { errorText } from '../data/util';
 import { dmPeer } from '../lib/ids';
-import { isUnread } from '../lib/status';
 import { shortTime } from '../lib/time';
 import type { Conversation } from '../data/types';
 
@@ -119,8 +119,21 @@ export function Chats() {
           <div className="list">
             {filtered.map((c) => {
               const t = chatTitle(c);
-              const unread = isUnread(c.lastMessage?.at, c.lastMessage?.senderId, c.reads[me.uid], me.uid);
+              const count = unreadCount(c, me.uid);
+              const unread = count > 0;
               const last = c.lastMessage;
+              // Status of my last message, like in the chat: sent, delivered or seen.
+              let status: { label: string; seen: boolean; double: boolean } | null = null;
+              if (last && last.senderId === me.uid && last.kind !== 'system' && last.text !== 'Message deleted') {
+                if (c.type === 'dm') {
+                  const peer = dmPeer(c.id, me.uid);
+                  const s = directStatus(last.at, false, peer ? c.delivered[peer] : null, peer ? c.reads[peer] : null);
+                  status = { label: s === 'seen' ? 'Seen' : s === 'delivered' ? 'Delivered' : 'Sent', seen: s === 'seen', double: s !== 'sent' };
+                } else {
+                  const n = seenByMembers(last.at, me.uid, c.reads).length;
+                  status = { label: n ? `Seen by ${n}` : 'Sent', seen: n > 0, double: n > 0 };
+                }
+              }
               const who = last && c.type === 'group' && last.kind !== 'system' ? `${last.senderId === me.uid ? 'You' : memberById(last.senderId)?.preferredName ?? ''}: ` : last?.senderId === me.uid && last.kind !== 'system' ? 'You: ' : '';
               const sysWho = last?.kind === 'system' ? `${last.senderId === me.uid ? 'You' : memberById(last.senderId)?.preferredName ?? 'Someone'} ` : '';
               return (
@@ -172,8 +185,18 @@ export function Chats() {
                       <span className="small muted">{shortTime(last?.at ?? c.updatedAt)}</span>
                     </div>
                     <div className="row" style={{ gap: 6 }}>
+                      {status && (
+                        <span className={`last-status${status.seen ? ' seen' : ''}`} title={status.label} aria-label={status.label}>
+                          <Ticks double={status.double} />
+                        </span>
+                      )}
                       <span className="sub grow ellipsis">{last ? `${who}${sysWho}${last.text}` : 'Say hello'}</span>
-                      {unread && <span className="badge-dot" aria-label="Unread" />}
+                      {status && <span className={`last-status${status.seen ? ' seen' : ''}`}>{status.label}</span>}
+                      {unread && (
+                        <span className="unread-count" aria-label={`${count} new message${count > 1 ? 's' : ''}`}>
+                          {count > 99 ? '99+' : count}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </Link>

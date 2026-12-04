@@ -463,10 +463,12 @@ service cloud.firestore {
 
       // Sending a message, reading and delivery pointers.
       allow update: if isMember() && inConversation()
-        && changed().hasOnly(['lastMessage', 'updatedAt', 'reads', 'delivered', 'cleared'])
+        && changed().hasOnly(['lastMessage', 'updatedAt', 'reads', 'delivered', 'cleared', 'unread'])
         && onlyMyPointer('reads')
         && onlyMyPointer('delivered')
         && onlyMyPointer('cleared')
+        && onlyMyPointer('unread')
+        && (!('unread' in changed()) || request.resource.data.unread[me()] == 0)
         && (!('lastMessage' in changed()) || validLastMessage());
 
       // Group admins rename, add or remove members.

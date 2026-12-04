@@ -1,3 +1,4 @@
+import type { Conversation } from '../data/types';
 export type DeliveryStatus = 'sending' | 'sent' | 'delivered' | 'seen';
 
 /**
@@ -51,4 +52,22 @@ export function seenSummary(names: string[], total: number): string {
     return `Seen by ${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
   }
   return `Seen by ${shown.join(', ')} and ${rest} ${rest === 1 ? 'other' : 'others'}`;
+}
+
+/** Whether a chat should show in my inbox (not deleted by me since its last message). */
+export function visibleFor(c: Conversation, me: string): boolean {
+  const cleared = c.cleared[me];
+  if (!cleared) return true;
+  const last = c.lastMessage?.at ?? c.updatedAt ?? 0;
+  return last > cleared;
+}
+
+/** New messages for me in a chat: the server count, and at least 1 when the chat is unread. */
+export function unreadCount(c: Conversation, me: string): number {
+  if (!visibleFor(c, me)) return 0;
+  const last = c.lastMessage;
+  if (!last || last.senderId === me || last.kind === 'system') return 0;
+  const read = c.reads[me];
+  if (read != null && last.at != null && read >= last.at) return 0;
+  return Math.max(1, c.unread[me] ?? 0);
 }

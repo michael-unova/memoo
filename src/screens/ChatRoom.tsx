@@ -72,7 +72,15 @@ export function ChatRoom() {
     const mine = conv.reads[me.uid] ?? 0;
     const tryMark = () => {
       if (document.visibilityState !== 'visible') return;
-      if (last > mine && lastMarked.current < last) {
+      const pending = (conv.unread[me.uid] ?? 0) > 0;
+      if ((last > mine && lastMarked.current < last) || (pending && lastMarked.current !== -1)) {
+        if (pending && !(last > mine)) {
+          lastMarked.current = -1;
+          markRead(conv.id, me.uid).finally(() => {
+            lastMarked.current = last;
+          });
+          return;
+        }
         lastMarked.current = last;
         markRead(conv.id, me.uid).catch(() => {
           lastMarked.current = 0;

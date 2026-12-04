@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { GoogleAuthProvider, getAuth } from 'firebase/auth';
+import { GoogleAuthProvider, browserLocalPersistence, browserPopupRedirectResolver, indexedDBLocalPersistence, initializeAuth } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getDatabase } from 'firebase/database';
 import { getStorage } from 'firebase/storage';
@@ -23,9 +23,27 @@ export const configMissing = Object.entries(firebaseConfig)
   .map(([k]) => k);
 
 export const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+// Stay signed in on this phone until the person signs out: kept in IndexedDB, with localStorage as a backup.
+export const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+  popupRedirectResolver: browserPopupRedirectResolver,
+});
+/** Google sign-in. With chooseAccount, Google shows the account list even if one account is already signed in. */
+export function googleProviderFor(chooseAccount = false): GoogleAuthProvider {
+  const p = new GoogleAuthProvider();
+  if (chooseAccount) p.setCustomParameters({ prompt: 'select_account' });
+  return p;
+}
+export const googleProvider = googleProviderFor(false);
+
+/** Asks the browser to keep Memoo's data (and so the sign-in) instead of clearing it when space is low. */
+export function keepStorage(): void {
+  try {
+    void navigator.storage?.persist?.();
+  } catch {
+    // not supported: nothing to do
+  }
+}
 
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),

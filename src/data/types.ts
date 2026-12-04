@@ -190,6 +190,8 @@ export interface Conversation {
   delivered: Record<string, number | null>;
   /** Per person: when they deleted the chat from their inbox. Older messages stay hidden for them. */
   cleared: Record<string, number | null>;
+  /** Per person: messages they have not read yet (counted by the server). */
+  unread: Record<string, number>;
 }
 
 export type MessageKind = 'text' | 'image' | 'voice' | 'system';

@@ -241,3 +241,18 @@ describe('week calendar', () => {
     expect(workStatus({ kind: 'off', start: '', end: '' }, new Date())).toBe('Day off today');
   });
 });
+
+import { unreadCount } from './status';
+
+describe('unread messages', () => {
+  const base = { id: 'a_b', type: 'dm' as const, members: ['a', 'b'], admins: [], name: '', photoURL: null, createdBy: 'a', updatedAt: 100, delivered: {}, cleared: {} };
+  it('uses the server count and at least 1', () => {
+    expect(unreadCount({ ...base, lastMessage: { text: 'hi', senderId: 'b', kind: 'text', at: 100 }, reads: { a: 50 }, unread: { a: 3 } }, 'a')).toBe(3);
+    expect(unreadCount({ ...base, lastMessage: { text: 'hi', senderId: 'b', kind: 'text', at: 100 }, reads: {}, unread: {} }, 'a')).toBe(1);
+  });
+  it('is 0 once read, for my own message, or after I deleted the chat', () => {
+    expect(unreadCount({ ...base, lastMessage: { text: 'hi', senderId: 'b', kind: 'text', at: 100 }, reads: { a: 100 }, unread: { a: 2 } }, 'a')).toBe(0);
+    expect(unreadCount({ ...base, lastMessage: { text: 'hi', senderId: 'a', kind: 'text', at: 100 }, reads: {}, unread: {} }, 'a')).toBe(0);
+    expect(unreadCount({ ...base, cleared: { a: 200 }, lastMessage: { text: 'hi', senderId: 'b', kind: 'text', at: 100 }, reads: {}, unread: { a: 1 } }, 'a')).toBe(0);
+  });
+});

@@ -26,6 +26,12 @@ import { toImages, toVoice } from './posts';
 import type { Conversation, LastMessage, Message, MessageKind, MessageQuote, StoryRef } from './types';
 import { ms, msMap, str, strArr, uploadResumable } from './util';
 
+function toCounts(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (v && typeof v === 'object') for (const [k, n] of Object.entries(v as Record<string, unknown>)) out[k] = Math.max(0, Number(n) || 0);
+  return out;
+}
+
 function toConversation(id: string, d: DocumentData): Conversation {
   const lm = d.lastMessage as Record<string, unknown> | undefined;
   const last: LastMessage | null = lm
@@ -44,6 +50,7 @@ function toConversation(id: string, d: DocumentData): Conversation {
     reads: msMap(d.reads),
     delivered: msMap(d.delivered),
     cleared: msMap(d.cleared),
+    unread: toCounts(d.unread),
   };
 }
 
@@ -293,23 +300,18 @@ export async function deleteMessageForMe(cid: string, mid: string, me: string): 
 export async function clearConversations(ids: string[], me: string): Promise<void> {
   for (let i = 0; i < ids.length; i += 400) {
     const batch = writeBatch(db);
-    ids.slice(i, i + 400).forEach((id) => batch.update(doc(db, 'conversations', id), { [`cleared.${me}`]: serverTimestamp(), [`reads.${me}`]: serverTimestamp() }));
+    ids.slice(i, i + 400).forEach((id) => batch.update(doc(db, 'conversations', id), { [`cleared.${me}`]: serverTimestamp(), [`reads.${me}`]: serverTimestamp(), [`unread.${me}`]: 0 }));
     await batch.commit();
   }
 }
 
-/** Whether a chat should show in my inbox (not deleted by me since its last message). */
-export function visibleFor(c: Conversation, me: string): boolean {
-  const cleared = c.cleared[me];
-  if (!cleared) return true;
-  const last = c.lastMessage?.at ?? c.updatedAt ?? 0;
-  return last > cleared;
-}
 
 export async function markRead(id: string, me: string): Promise<void> {
-  await updateDoc(doc(db, 'conversations', id), { [`reads.${me}`]: serverTimestamp(), [`delivered.${me}`]: serverTimestamp() });
+  await updateDoc(doc(db, 'conversations', id), { [`reads.${me}`]: serverTimestamp(), [`delivered.${me}`]: serverTimestamp(), [`unread.${me}`]: 0 });
 }
 
 export async function markDelivered(id: string, me: string): Promise<void> {
   await updateDoc(doc(db, 'conversations', id), { [`delivered.${me}`]: serverTimestamp() });
 }
+
+export { unreadCount, visibleFor } from '../lib/status';
