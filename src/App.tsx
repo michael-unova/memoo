@@ -7,6 +7,8 @@ import { BottomNav } from './components/BottomNav';
 import { hideBootSplash } from './components/BootSplash';
 import { DialogProvider } from './components/Dialog';
 import { SwipeTabs } from './components/SwipeTabs';
+import { BadgeEarned } from './components/Badges';
+import { SpaceSync } from './components/SpaceSync';
 import { Spinner } from './components/ui';
 import { configMissing } from './firebase';
 import { Feed } from './screens/Feed';
@@ -32,8 +34,19 @@ const GameRoom = lazy(() => import('./screens/GameRoom').then((m) => ({ default:
 const Search = lazy(() => import('./screens/Search').then((m) => ({ default: m.Search })));
 const Notifications = lazy(() => import('./screens/Notifications').then((m) => ({ default: m.Notifications })));
 const StoryViewer = lazy(() => import('./screens/StoryViewer').then((m) => ({ default: m.StoryViewer })));
+const Champions = lazy(() => import('./screens/Champions').then((m) => ({ default: m.Champions })));
+const FanoronaLearn = lazy(() => import('./screens/FanoronaLocal').then((m) => ({ default: m.FanoronaLearn })));
+const FanoronaPractice = lazy(() => import('./screens/FanoronaLocal').then((m) => ({ default: m.FanoronaPractice })));
+const MySpace = lazy(() => import('./screens/MySpace').then((m) => ({ default: m.MySpace })));
+const NoteEditor = lazy(() => import('./screens/NoteEditor').then((m) => ({ default: m.NoteEditor })));
+const MoneyCharts = lazy(() => import('./screens/MoneyScreens').then((m) => ({ default: m.MoneyCharts })));
+const MoneyCategories = lazy(() => import('./screens/MoneyScreens').then((m) => ({ default: m.MoneyCategories })));
+const MoneyRecurring = lazy(() => import('./screens/MoneyScreens').then((m) => ({ default: m.MoneyRecurring })));
+const MoneyGoal = lazy(() => import('./screens/MoneyScreens').then((m) => ({ default: m.MoneyGoal })));
+const TripDetail = lazy(() => import('./screens/Trips').then((m) => ({ default: m.TripDetail })));
+const TripPaid = lazy(() => import('./screens/Trips').then((m) => ({ default: m.TripPaid })));
 
-const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/albums(\/[^/]+)?$/, /^\/games$/, /^\/ideas(\/[^/]+)?$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/, /^\/search$/, /^\/notifications$/];
+const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/albums(\/[^/]+)?$/, /^\/games$/, /^\/ideas(\/[^/]+)?$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/, /^\/search$/, /^\/notifications$/, /^\/space$/, /^\/games\/champions$/];
 
 function Removed() {
   const { logout, me } = useApp();
@@ -106,7 +119,18 @@ function Shell() {
           <Route path="/ideas" element={<Ideas />} />
           <Route path="/ideas/:id" element={<IdeaDetail />} />
           <Route path="/games" element={<Games />} />
+          <Route path="/games/champions" element={<Champions />} />
+          <Route path="/games/fanorona/learn" element={<FanoronaLearn />} />
+          <Route path="/games/fanorona/practice" element={<FanoronaPractice />} />
           <Route path="/games/:id" element={<GameRoom />} />
+          <Route path="/space" element={<MySpace />} />
+          <Route path="/space/note/:id" element={<NoteEditor />} />
+          <Route path="/space/charts" element={<MoneyCharts />} />
+          <Route path="/space/categories" element={<MoneyCategories />} />
+          <Route path="/space/recurring" element={<MoneyRecurring />} />
+          <Route path="/space/goal" element={<MoneyGoal />} />
+          <Route path="/trips/:id" element={<TripDetail />} />
+          <Route path="/trips/:id/paid" element={<TripPaid />} />
           <Route path="/stories/:uid" element={<StoryViewer />} />
           <Route path="/search" element={<Search />} />
           <Route path="/notifications" element={<Notifications />} />
@@ -115,6 +139,8 @@ function Shell() {
       </Suspense>
       </SwipeTabs>
       {showNav && <BottomNav />}
+      <BadgeEarned />
+      <SpaceSync />
     </div>
   );
 }

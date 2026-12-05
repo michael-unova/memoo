@@ -11,6 +11,7 @@ import { EVENT_KINDS, type EventKind } from '../lib/catalog';
 import { DEFAULT_CONFIG, SCHEDULE_KINDS, addDays, copyWeekOps, scheduleOps, weekDays, weekPlan, weekStart, workStatus, type Preset, type ScheduleConfig } from '../lib/schedule';
 import { friendlyDate, isoDate, parseIsoDate } from '../lib/time';
 import type { CalendarEvent } from '../data/types';
+import { watchTasks, type Task } from '../data/space';
 
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -59,6 +60,8 @@ export function CalendarView({ uid, isMe, name }: { uid: string; isMe: boolean; 
   const [setting, setSetting] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  useEffect(() => (isMe ? watchTasks(uid, setTasks, () => setTasks([])) : undefined), [uid, isMe]);
 
   const from = isoDate(addDays(start, -7));
   const to = isoDate(addDays(start, 13));
@@ -164,6 +167,19 @@ export function CalendarView({ uid, isMe, name }: { uid: string; isMe: boolean; 
               ) : (
                 <span style={{ display: 'inline-flex', alignItems: 'center', minHeight: 34, padding: '4px 14px', borderRadius: 17, border: '1.5px dashed var(--line-2)', color: 'var(--muted)', fontSize: 14, fontWeight: 600 }}>Not set</span>
               )}
+              {isMe &&
+                tasks
+                  .filter((t) => t.due === iso)
+                  .slice(0, 3)
+                  .map((t) => (
+                    <span key={t.id} className="row small" style={{ gap: 6, color: t.done ? 'var(--faint)' : '#1E4E8C', fontWeight: 600, textDecoration: t.done ? 'line-through' : undefined }}>
+                      <span style={{ width: 10, height: 10, borderRadius: 3, border: '2px solid #2F6FD6', background: t.done ? '#2F6FD6' : 'transparent', flexShrink: 0 }} />
+                      <span className="ellipsis">
+                        {t.title}
+                        {t.beforeShift ? ' · before shift' : t.time ? ` ${t.time}` : ''}
+                      </span>
+                    </span>
+                  ))}
               {others.map((e) => (
                 <span key={e.id} className="row small" style={{ gap: 6, color: EVENT_KINDS[e.kind].fg, fontWeight: 600 }}>
                   <span style={{ width: 8, height: 8, borderRadius: 4, background: EVENT_KINDS[e.kind].bar, flexShrink: 0 }} />
@@ -200,6 +216,7 @@ export function CalendarView({ uid, isMe, name }: { uid: string; isMe: boolean; 
         </div>
       )}
       {!isMe && <span className="small muted" style={{ textAlign: 'center' }}>Only what {name} shares with the team is shown.</span>}
+      {isMe && tasks.some((t) => days.includes(t.due ?? '')) && <span className="small muted" style={{ textAlign: 'center' }}>Blue squares are your tasks. Only you see them.</span>}
 
       {isMe && (
         <>

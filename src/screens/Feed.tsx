@@ -11,6 +11,7 @@ import { NewStorySheet } from '../components/NewStorySheet';
 import { PostCard } from '../components/PostCard';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { PushBanner } from '../components/PushBanner';
+import { ChampionsCard, TodayCard } from '../components/TodayCard';
 import { Empty, Sheet } from '../components/ui';
 import { useStories } from '../hooks/useStories';
 import { POST_TYPES, POST_TYPE_ORDER, activeMood, moodStyle, type PostType } from '../lib/catalog';
@@ -23,7 +24,7 @@ function StoryBubble({ member, hasStory, seen, onClick, label, labelColor }: { m
   return (
     <button className="story" onClick={onClick}>
       <span style={{ display: 'inline-flex', borderRadius: '50%', padding: 3, border: `3px solid ${hasStory ? (seen ? 'var(--line-2)' : '#F0743E') : 'transparent'}` }}>
-        <Avatar member={member} size={hasStory ? 54 : 60} showMood={!hasStory} />
+        <Avatar member={member} size={hasStory ? 54 : 60} showMood={!hasStory} badge={false} />
       </span>
       <span style={labelColor ? { color: labelColor } : undefined}>{label}</span>
     </button>
@@ -86,7 +87,7 @@ export function Feed() {
           <div className="story" style={{ position: 'relative' }}>
             <button style={{ border: 0, background: 'none', padding: 0, position: 'relative', display: 'inline-flex' }} onClick={() => setStoryMenu(true)} aria-label="Your story and humeur">
               <span style={{ display: 'inline-flex', borderRadius: '50%', padding: 3, border: `3px solid ${myStories ? '#F0743E' : 'transparent'}` }}>
-                <Avatar member={me} size={myStories ? 54 : 60} showMood={!myStories} />
+                <Avatar member={me} size={myStories ? 54 : 60} showMood={!myStories} badge={false} />
               </span>
               <span className="icon-btn" style={{ position: 'absolute', right: -2, bottom: -2, width: 24, height: 24, background: 'var(--teal)', color: '#fff', border: '2px solid var(--sand)' }}>
                 <Icon name="plus" size={12} stroke={3} />
@@ -110,6 +111,11 @@ export function Feed() {
               />
             );
           })}
+        </div>
+
+        <div className="pad stack" style={{ gap: 10, marginBottom: 12 }}>
+          <ChampionsCard />
+          <TodayCard />
         </div>
 
         <PushBanner />

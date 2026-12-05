@@ -2,19 +2,49 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar, FaceStack } from '../components/Avatar';
+import { BadgeIcon } from '../components/Badges';
 import { Icon } from '../components/Icon';
-import { Bubbles } from '../components/Loader';
-import { Sheet } from '../components/ui';
-import { GAME_INFO, createGame, watchLeaderboard, watchOpenGames, watchRecentGames, type ScoreRow } from '../data/games';
+import { Bubbles, ListSkeleton } from '../components/Loader';
+import { Segmented, Sheet, Toggle } from '../components/ui';
+import { CHAMP_GAMES } from '../data/champions';
+import { GAME_INFO, createGame, readFano, watchMyGames, watchOpenGames, watchRecentGames, type LudoOptions } from '../data/games';
 import { errorText } from '../data/util';
-import { monthKey } from '../lib/games';
+import { current, readLudo } from '../lib/ludo';
 import { shortTime } from '../lib/time';
+import { weekEndsIn } from '../lib/games';
+import { untilText } from '../lib/space';
 import type { Game, GameType } from '../data/types';
-
-const ORDER: GameType[] = ['chess', 'loto', 'morpion'];
+import { NewFanoronaSheet } from './FanoronaLocal';
 
 export function GameGlyph({ type, size = 30 }: { type: GameType; size?: number }) {
   const c = GAME_INFO[type].color;
+  if (type === 'ludo')
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true">
+        <rect x="0" y="0" width="30" height="30" rx="8" fill="#D9443A" />
+        <rect x="34" y="0" width="30" height="30" rx="8" fill="#1E9E6A" />
+        <rect x="0" y="34" width="30" height="30" rx="8" fill="#2F6FD6" />
+        <rect x="34" y="34" width="30" height="30" rx="8" fill="#E0A81E" />
+        <rect x="20" y="20" width="24" height="24" rx="6" fill="#fff" />
+        <circle cx="27" cy="27" r="2.4" fill="#1B1F2A" />
+        <circle cx="32" cy="32" r="2.4" fill="#1B1F2A" />
+        <circle cx="37" cy="37" r="2.4" fill="#1B1F2A" />
+      </svg>
+    );
+  if (type === 'fanorona')
+    return (
+      <svg width={size * 1.6} height={size} viewBox="0 0 80 48" aria-hidden="true">
+        <g stroke="#7A5A2E" strokeWidth="1.8">
+          <path d="M6 6h68M6 24h68M6 42h68M6 6v36M23 6v36M40 6v36M57 6v36M74 6v36M6 6l34 36M40 6L6 42M40 6l34 36M74 6L40 42" />
+        </g>
+        <circle cx="6" cy="6" r="5.5" fill="#C2410C" />
+        <circle cx="23" cy="6" r="5.5" fill="#C2410C" />
+        <circle cx="57" cy="24" r="5.5" fill="#C2410C" />
+        <circle cx="23" cy="24" r="5.5" fill="#0E7C66" />
+        <circle cx="57" cy="42" r="5.5" fill="#0E7C66" />
+        <circle cx="74" cy="42" r="5.5" fill="#0E7C66" />
+      </svg>
+    );
   if (type === 'chess')
     return (
       <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={c} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -39,66 +69,80 @@ export function GameGlyph({ type, size = 30 }: { type: GameType; size?: number }
   );
 }
 
-function statusLine(g: Game, me: string, name: (u: string) => string): string {
-  if (g.status === 'waiting') return `Waiting · ${g.players.length}/${g.maxPlayers} · host ${g.hostId === me ? 'you' : name(g.hostId)}`;
-  if (g.type === 'loto') return `${g.players.length} playing · ${((g.state.drawn as number[]) ?? []).length} numbers drawn`;
-  if (g.type === 'chess') return `Move ${Math.ceil((((g.state.moves as string[]) ?? []).length + 1) / 2)}`;
-  return 'Playing';
+function myGameLine(g: Game, me: string, name: (u: string) => string): { text: string; hot: boolean; action: string } {
+  if (g.status === 'waiting') return { text: `Waiting for players · ${g.players.length}/${g.maxPlayers}`, hot: false, action: 'Open' };
+  if (g.type === 'ludo') {
+    const s = readLudo(g.state);
+    if (s) {
+      const turn = current(s);
+      return turn === me ? { text: 'Your turn', hot: true, action: 'Play' } : { text: `${name(turn)}'s turn`, hot: false, action: 'Open' };
+    }
+  }
+  if (g.type === 'fanorona') {
+    const s = readFano(g.state);
+    if (s) {
+      const turn = s.turn === 'a' ? s.a : s.b;
+      return turn === me ? { text: 'Your move', hot: true, action: 'Play' } : { text: `${name(turn)} is thinking`, hot: false, action: 'Open' };
+    }
+  }
+  return { text: 'Playing now', hot: false, action: 'Open' };
 }
+
+const TILES: { type: GameType; sub: string; bg: string; fg: string; isNew?: boolean }[] = [
+  { type: 'ludo', sub: '2 to 4 players · teams', bg: 'var(--paper)', fg: 'var(--ink)', isNew: true },
+  { type: 'fanorona', sub: "Madagascar's game", bg: '#E9D8B4', fg: '#3D2A10', isNew: true },
+  { type: 'chess', sub: '2 players', bg: '#1B1F2A', fg: '#F4F1EC' },
+  { type: 'loto', sub: '2 or more', bg: '#3B2A55', fg: '#F4F1EC' },
+  { type: 'morpion', sub: '2 players · 1 min', bg: '#FCE7F3', fg: '#831843' },
+];
 
 export function Games() {
   const me = useMe();
-  const { memberById, members, toast } = useApp();
+  const { memberById, champions } = useApp();
   const nav = useNavigate();
   const [open, setOpen] = useState<Game[] | null>(null);
+  const [mine, setMine] = useState<Game[]>([]);
   const [recent, setRecent] = useState<Game[]>([]);
-  const [board, setBoard] = useState<ScoreRow[]>([]);
-  const [newType, setNewType] = useState<GameType | null>(null);
-  const [invite, setInvite] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const month = monthKey();
-  const name = (u: string) => memberById(u)?.preferredName ?? 'someone';
+  const [simple, setSimple] = useState<GameType | null>(null);
+  const [ludo, setLudo] = useState(false);
+  const [fano, setFano] = useState(false);
+  const [fanoMenu, setFanoMenu] = useState(false);
+  const name = (u: string) => (u === me.uid ? 'You' : memberById(u)?.preferredName ?? 'someone');
 
   useEffect(() => watchOpenGames(setOpen, () => setOpen([])), []);
+  useEffect(() => watchMyGames(me.uid, setMine), [me.uid]);
   useEffect(() => watchRecentGames(setRecent), []);
-  useEffect(() => watchLeaderboard(month, setBoard), [month]);
-
-  const start = async () => {
-    if (!newType) return;
-    setBusy(true);
-    try {
-      const id = await createGame(me.uid, newType, invite);
-      setNewType(null);
-      setInvite([]);
-      nav(`/games/${id}`);
-    } catch (e) {
-      toast(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const invitedMe = (open ?? []).filter((g) => g.status === 'waiting' && g.invited.includes(me.uid) && !g.players.includes(me.uid));
-  const others = (open ?? []).filter((g) => !invitedMe.includes(g));
-  const champion = board[0];
+  const others = (open ?? []).filter((g) => !g.players.includes(me.uid) && !invitedMe.includes(g));
+  const liveCount = (t: GameType) => (open ?? []).filter((g) => g.type === t && g.status === 'playing').length;
+  const champs = CHAMP_GAMES.filter((g) => champions.winners[g]);
+
+  const tapTile = (t: GameType) => {
+    if (t === 'ludo') setLudo(true);
+    else if (t === 'fanorona') setFanoMenu(true);
+    else setSimple(t);
+  };
 
   return (
-    <main className="screen" style={{ background: 'var(--ink)', color: '#F4F1EC', minHeight: '100dvh' }}>
-      <header className="topbar" style={{ background: 'rgba(27,31,42,0.94)' }}>
-        <div className="grow">
-          <h1 style={{ flex: 'none', color: '#F4F1EC' }}>Games</h1>
-          <div className="small" style={{ color: '#A9AEBB' }}>
-            Live with your team, for fun points only
-          </div>
-        </div>
+    <main className="screen">
+      <header className="topbar">
+        <h1 className="grow" style={{ fontSize: 26 }}>
+          Games
+        </h1>
+        <Link to="/games/champions" className="btn btn-dark" style={{ height: 44, borderRadius: 22, color: '#FBBF24', gap: 6, fontSize: 14 }}>
+          <Icon name="trophy" size={18} /> Champions
+        </Link>
       </header>
       <div className="pad stack">
         {invitedMe.map((g) => (
-          <Link key={g.id} to={`/games/${g.id}`} className="card row" style={{ background: 'var(--clay)', color: '#fff', textDecoration: 'none' }}>
-            <GameGlyph type={g.type} />
-            <div className="grow">
+          <Link key={g.id} to={`/games/${g.id}`} className="card row invite-card">
+            <span className="tile-icon">
+              <GameGlyph type={g.type} size={28} />
+            </span>
+            <div className="grow" style={{ minWidth: 0 }}>
               <div style={{ fontWeight: 700 }}>{name(g.hostId)} invited you to {GAME_INFO[g.type].label}</div>
-              <div className="small" style={{ color: '#FFE4D4' }}>
+              <div className="small" style={{ opacity: 0.85 }}>
                 {g.players.length}/{g.maxPlayers} players
               </div>
             </div>
@@ -108,120 +152,294 @@ export function Games() {
           </Link>
         ))}
 
-        <div className="section-label" style={{ color: '#A9AEBB' }}>
-          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: '#F87171', marginRight: 8 }} />
-          Live now
-        </div>
-        {open === null && (
-          <div className="row" style={{ justifyContent: 'center', padding: 16 }}>
-            <Bubbles size={48} a="#34C3A0" b="#F0743E" tail label="Loading games" />
-          </div>
-        )}
-        {open?.length === 0 && <div className="small" style={{ color: '#A9AEBB' }}>No game right now. Start one below.</div>}
-        {others.map((g) => (
-          <Link key={g.id} to={`/games/${g.id}`} className="card row" style={{ background: 'var(--ink-2)', color: '#F4F1EC', textDecoration: 'none' }}>
-            <GameGlyph type={g.type} />
-            <div className="grow" style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600 }}>
-                {GAME_INFO[g.type].label}
-                {g.type !== 'loto' && g.players.length === 2 ? ` · ${name(g.players[0])} vs ${name(g.players[1])}` : ''}
-              </div>
-              <div className="small ellipsis" style={{ color: '#A9AEBB' }}>
-                {statusLine(g, me.uid, name)}
-              </div>
-            </div>
-            <FaceStack members={g.players.slice(0, 3).map(memberById)} size={26} />
-            <span className="small" style={{ fontWeight: 700, color: '#34C3A0' }}>
-              {g.status === 'waiting' && !g.players.includes(me.uid) ? 'Join' : g.players.includes(me.uid) ? 'Open' : 'Watch'}
+        {mine.length > 0 && (
+          <section className="stack" style={{ gap: 8 }}>
+            <span className="section-label" style={{ margin: '4px 4px 0' }}>
+              Your games
             </span>
-          </Link>
-        ))}
+            {mine.map((g) => {
+              const l = myGameLine(g, me.uid, name);
+              const others = g.players.filter((u) => u !== me.uid);
+              return (
+                <Link key={g.id} to={`/games/${g.id}`} className="card row" style={{ textDecoration: 'none', color: 'inherit', padding: '10px 12px' }}>
+                  <span className="tile-icon">
+                    <GameGlyph type={g.type} size={26} />
+                  </span>
+                  <span className="grow" style={{ minWidth: 0 }}>
+                    <b className="ellipsis" style={{ display: 'block', fontSize: 14 }}>
+                      {GAME_INFO[g.type].label}
+                      {others.length ? ` with ${others.map(name).join(', ')}` : ''}
+                    </b>
+                    <span className="small muted">{l.text}</span>
+                  </span>
+                  <span className={`pill-action${l.hot ? ' hot' : ''}`}>{l.action}</span>
+                </Link>
+              );
+            })}
+          </section>
+        )}
 
-        <div className="section-label" style={{ color: '#A9AEBB' }}>
-          Start a game
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-          {ORDER.map((t) => (
-            <button key={t} className="card stack" style={{ background: 'var(--ink-2)', color: '#F4F1EC', border: 0, textAlign: 'left', gap: 8 }} onClick={() => setNewType(t)}>
-              <GameGlyph type={t} />
-              <span style={{ fontWeight: 600 }}>{GAME_INFO[t].label}</span>
-              <span className="small" style={{ color: '#A9AEBB' }}>
-                {GAME_INFO[t].players}
+        <div className="tiles">
+          {TILES.map((t) => (
+            <button key={t.type} className={`tile${t.type === 'morpion' ? ' wide' : ''}`} style={{ background: t.bg, color: t.fg }} onClick={() => tapTile(t.type)}>
+              {t.isNew && <span className="tile-new">NEW</span>}
+              <span className="tile-art">
+                <GameGlyph type={t.type} size={t.type === 'morpion' ? 30 : 44} />
               </span>
+              <span className="tile-name">{GAME_INFO[t.type].label}</span>
+              <span className="tile-sub">{t.sub}</span>
+              {liveCount(t.type) > 0 && <span className="tile-live">● {liveCount(t.type)} live</span>}
             </button>
           ))}
         </div>
 
-        <div className="section-label" style={{ color: '#A9AEBB' }}>
-          This month
-        </div>
-        <div className="card stack" style={{ background: 'var(--ink-2)', color: '#F4F1EC' }}>
-          {champion ? (
-            <div className="row">
-              <Icon name="trophy" style={{ color: '#F59E0B' }} />
-              <span className="grow">
-                Champion: <b>{name(champion.uid)}</b>
-              </span>
-              <b>{champion.points} pts</b>
-            </div>
-          ) : (
-            <span className="small" style={{ color: '#A9AEBB' }}>
-              No points yet this month. Win a game to lead.
+        <Link to="/games/champions" className="card champs-strip">
+          <span className="grow stack" style={{ gap: 8, minWidth: 0 }}>
+            <span className="small" style={{ fontWeight: 700, color: 'var(--muted)', letterSpacing: 0.4 }}>
+              CHAMPIONS · this week ends in {untilText(weekEndsIn())}
             </span>
-          )}
-          {board.slice(1, 5).map((r, i) => (
-            <div key={r.uid} className="row small" style={{ color: '#D8DBE2' }}>
-              <span style={{ width: 18 }}>{i + 2}</span>
-              <Avatar member={memberById(r.uid)} size={24} />
-              <span className="grow">{name(r.uid)}</span>
-              <span>{r.points} pts</span>
-            </div>
+            {champs.length ? (
+              <span className="row" style={{ gap: 14, flexWrap: 'wrap' }}>
+                {champs.map((g) => {
+                  const w = champions.winners[g]!;
+                  return (
+                    <span key={g} className="row" style={{ gap: 6, fontSize: 13, fontWeight: 700 }}>
+                      <Avatar member={memberById(w.uid)} size={28} badge={false} />
+                      {name(w.uid)}
+                      <BadgeIcon kind={g} size={16} />
+                    </span>
+                  );
+                })}
+              </span>
+            ) : (
+              <span style={{ fontSize: 14 }}>Win Ludo, Fanorona or chess games this week to wear a badge next week.</span>
+            )}
+          </span>
+          <Icon name="chevron" size={18} style={{ color: 'var(--faint)' }} />
+        </Link>
+
+        <section className="stack" style={{ gap: 8 }}>
+          <span className="section-label" style={{ margin: '4px 4px 0' }}>
+            <span className="live-dot" /> Live now
+          </span>
+          {open === null && <ListSkeleton rows={2} />}
+          {open && others.length === 0 && <span className="small muted" style={{ padding: '0 4px' }}>No other game right now. Start one above.</span>}
+          {others.map((g) => (
+            <Link key={g.id} to={`/games/${g.id}`} className="card row" style={{ textDecoration: 'none', color: 'inherit', padding: '10px 12px' }}>
+              <span className="tile-icon">
+                <GameGlyph type={g.type} size={26} />
+              </span>
+              <span className="grow" style={{ minWidth: 0 }}>
+                <b className="ellipsis" style={{ display: 'block', fontSize: 14 }}>
+                  {GAME_INFO[g.type].label}
+                </b>
+                <span className="small muted ellipsis" style={{ display: 'block' }}>
+                  {g.status === 'waiting' ? `Waiting · ${g.players.length}/${g.maxPlayers} · host ${name(g.hostId)}` : g.players.map(name).join(', ')}
+                </span>
+              </span>
+              <FaceStack members={g.players.slice(0, 3).map(memberById)} size={24} />
+              <span className="pill-action">{g.status === 'waiting' ? 'Join' : 'Watch'}</span>
+            </Link>
           ))}
-        </div>
+        </section>
 
         {recent.length > 0 && (
-          <>
-            <div className="section-label" style={{ color: '#A9AEBB' }}>
+          <section className="stack" style={{ gap: 6 }}>
+            <span className="section-label" style={{ margin: '4px 4px 2px' }}>
               Recent results
-            </div>
-            <div className="stack" style={{ gap: 6 }}>
-              {recent.slice(0, 6).map((g) => (
-                <Link key={g.id} to={`/games/${g.id}`} className="row small" style={{ color: '#D8DBE2', textDecoration: 'none' }}>
-                  <GameGlyph type={g.type} size={20} />
-                  <span className="grow ellipsis">{g.winners.length ? `${g.winners.map(name).join(' & ')} won ${GAME_INFO[g.type].label}` : `${GAME_INFO[g.type].label}: ${g.result || 'ended'}`}</span>
-                  <span style={{ color: '#A9AEBB' }}>{shortTime(g.updatedAt)}</span>
-                </Link>
-              ))}
-            </div>
-          </>
+            </span>
+            {recent.slice(0, 6).map((g) => (
+              <Link key={g.id} to={`/games/${g.id}`} className="row small" style={{ color: 'var(--ink-soft)', textDecoration: 'none', padding: '4px' }}>
+                <GameGlyph type={g.type} size={18} />
+                <span className="grow ellipsis">{g.winners.length ? `${g.winners.map(name).join(' & ')} won ${GAME_INFO[g.type].label}` : `${GAME_INFO[g.type].label}: ${g.result === 'Cancelled by the host' ? 'cancelled' : 'draw'}`}</span>
+                <span className="muted">{shortTime(g.updatedAt)}</span>
+              </Link>
+            ))}
+          </section>
         )}
       </div>
 
-      <Sheet open={!!newType} onClose={() => !busy && setNewType(null)} title={newType ? `New ${GAME_INFO[newType].label} game` : ''}>
-        <div className="stack" style={{ color: 'var(--ink)' }}>
-          <span className="small muted">Invite people (optional). Anyone can also join from the lobby or watch.</span>
-          <div className="list" style={{ background: 'var(--sand-2)', maxHeight: '42dvh', overflowY: 'auto' }}>
-            {members
-              .filter((m) => m.uid !== me.uid)
-              .map((m) => {
-                const on = invite.includes(m.uid);
-                const full = newType ? invite.length >= GAME_INFO[newType].max - 1 && !on : false;
-                return (
-                  <button key={m.uid} className="list-item" disabled={full} aria-pressed={on} onClick={() => setInvite(on ? invite.filter((x) => x !== m.uid) : [...invite, m.uid])}>
-                    <Avatar member={m} size={38} />
-                    <span className="grow title">{m.preferredName}</span>
-                    <span className="icon-btn" style={{ width: 26, height: 26, background: on ? 'var(--teal)' : 'transparent', border: on ? 0 : '2px solid var(--line-2)', color: '#fff' }}>
-                      {on && <Icon name="check" size={14} stroke={3} />}
-                    </span>
-                  </button>
-                );
-              })}
-          </div>
-          <button className="btn btn-primary btn-lg btn-block" onClick={start} disabled={busy}>
-            {busy ? <Bubbles size={30} a="#fff" b="#FDE7D3" /> : invite.length ? `Start and invite ${invite.length}` : 'Start game'}
+      <NewLudoSheet open={ludo} onClose={() => setLudo(false)} />
+      <NewFanoronaSheet open={fano} onClose={() => setFano(false)} />
+      <Sheet open={fanoMenu} onClose={() => setFanoMenu(false)} title="Fanorona">
+        <div className="list" style={{ background: 'var(--sand-2)' }}>
+          <button className="list-item" onClick={() => (setFanoMenu(false), setFano(true))}>
+            <span className="icon-btn" style={{ background: 'var(--teal-soft)', color: 'var(--teal)' }}>
+              <Icon name="users" />
+            </span>
+            <span className="grow">
+              <span className="title" style={{ display: 'block' }}>
+                Challenge a colleague
+              </span>
+              <span className="sub">Live, or move between calls</span>
+            </span>
+          </button>
+          <button className="list-item" onClick={() => (setFanoMenu(false), nav('/games/fanorona/practice'))}>
+            <span className="icon-btn" style={{ background: '#E9D8B4', color: '#7A5A2E' }}>
+              <Icon name="game" />
+            </span>
+            <span className="grow">
+              <span className="title" style={{ display: 'block' }}>
+                Practice vs the bot
+              </span>
+              <span className="sub">Easy or normal, nothing is saved</span>
+            </span>
+          </button>
+          <button className="list-item" onClick={() => (setFanoMenu(false), nav('/games/fanorona/learn'))}>
+            <span className="icon-btn" style={{ background: 'var(--clay-soft)', color: 'var(--clay)' }}>
+              <Icon name="info" />
+            </span>
+            <span className="grow">
+              <span className="title" style={{ display: 'block' }}>
+                Learn in 1 minute
+              </span>
+              <span className="sub">The 4 rules with pictures</span>
+            </span>
           </button>
         </div>
       </Sheet>
+      <SimpleGameSheet type={simple} onClose={() => setSimple(null)} />
     </main>
   );
 }
+
+function PeoplePicker({ picked, max, onChange }: { picked: string[]; max: number; onChange: (v: string[]) => void }) {
+  const me = useMe();
+  const { members } = useApp();
+  const [q, setQ] = useState('');
+  const shown = members.filter((m) => m.uid !== me.uid && m.preferredName.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 60);
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <input className="input" placeholder="Search a colleague" aria-label="Search a colleague" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="list" style={{ background: 'var(--sand-2)', maxHeight: '30dvh', overflowY: 'auto' }}>
+        {shown.map((m) => {
+          const on = picked.includes(m.uid);
+          const full = picked.length >= max && !on;
+          return (
+            <button key={m.uid} className="list-item" style={{ minHeight: 54 }} disabled={full} aria-pressed={on} onClick={() => onChange(on ? picked.filter((x) => x !== m.uid) : [...picked, m.uid])}>
+              <Avatar member={m} size={36} />
+              <span className="grow title">{m.preferredName}</span>
+              <span className={`check${on ? ' on' : ''}`} />
+            </button>
+          );
+        })}
+        {shown.length === 0 && <div className="small muted" style={{ padding: 14 }}>Nobody found.</div>}
+      </div>
+    </div>
+  );
+}
+
+function NewLudoSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const me = useMe();
+  const { toast } = useApp();
+  const nav = useNavigate();
+  const [length, setLength] = useState<'quick' | 'classic'>('quick');
+  const [players, setPlayers] = useState<'2' | '3' | '4' | 'teams'>('4');
+  const [pace, setPace] = useState<'live' | 'async'>('live');
+  const [watchers, setWatchers] = useState(true);
+  const [invite, setInvite] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const seats = players === 'teams' ? 4 : Number(players);
+
+  useEffect(() => {
+    if (invite.length > seats - 1) setInvite(invite.slice(0, seats - 1));
+  }, [seats, invite]);
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      const opts: LudoOptions = { tokensPer: length === 'quick' ? 2 : 4, players: seats as 2 | 3 | 4, teams: players === 'teams', pace, watchers };
+      const id = await createGame(me.uid, 'ludo', invite, opts);
+      onClose();
+      setInvite([]);
+      nav(`/games/${id}`);
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onClose={() => !busy && onClose()} title="New Ludo game">
+      <div className="stack" style={{ gap: 12 }}>
+        <span className="field-label">LENGTH</span>
+        <Segmented
+          label="Length"
+          value={length}
+          onChange={setLength}
+          options={[
+            { value: 'quick', label: <span className="seg-2">Quick<small>2 tokens · ~8 min</small></span> },
+            { value: 'classic', label: <span className="seg-2">Classic<small>4 tokens · ~25 min</small></span> },
+          ]}
+        />
+        <span className="field-label">PLAYERS</span>
+        <Segmented
+          label="Players"
+          value={players}
+          onChange={setPlayers}
+          options={[
+            { value: '2', label: '2' },
+            { value: '3', label: '3' },
+            { value: '4', label: '4' },
+            { value: 'teams', label: <span className="seg-2">2 vs 2<small>teams</small></span> },
+          ]}
+        />
+        <span className="field-label">HOW WE PLAY</span>
+        <Segmented
+          label="How we play"
+          value={pace}
+          onChange={setPace}
+          options={[
+            { value: 'live', label: <span className="seg-2">Live now<small>20 s per turn</small></span> },
+            { value: 'async', label: <span className="seg-2">Between calls<small>move when you can</small></span> },
+          ]}
+        />
+        <span className="field-label">INVITE ({invite.length}/{seats - 1})</span>
+        <PeoplePicker picked={invite} max={seats - 1} onChange={setInvite} />
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <span style={{ fontWeight: 600, fontSize: 14 }}>Colleagues can watch and chat</span>
+          <Toggle on={watchers} onChange={setWatchers} label="Colleagues can watch and chat" />
+        </div>
+        <button className="btn btn-primary btn-lg btn-block" disabled={busy} onClick={start}>
+          {busy ? <Bubbles size={30} a="#fff" b="#FDE7D3" /> : invite.length ? `Send ${invite.length} invite${invite.length > 1 ? 's' : ''}` : 'Open a game anyone can join'}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+
+function SimpleGameSheet({ type, onClose }: { type: GameType | null; onClose: () => void }) {
+  const me = useMe();
+  const { toast } = useApp();
+  const nav = useNavigate();
+  const [invite, setInvite] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  if (!type) return null;
+  const max = GAME_INFO[type].max - 1;
+  const start = async () => {
+    setBusy(true);
+    try {
+      const id = await createGame(me.uid, type, invite);
+      onClose();
+      setInvite([]);
+      nav(`/games/${id}`);
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet open onClose={() => !busy && onClose()} title={`New ${GAME_INFO[type].label} game`}>
+      <div className="stack">
+        <span className="small muted">Invite people (optional). Anyone can also join from the lobby or watch.</span>
+        <PeoplePicker picked={invite} max={max} onChange={setInvite} />
+        <button className="btn btn-primary btn-lg btn-block" onClick={start} disabled={busy}>
+          {busy ? <Bubbles size={30} a="#fff" b="#FDE7D3" /> : invite.length ? `Start and invite ${invite.length}` : 'Start game'}
+        </button>
+      </div>
+    </Sheet>
+  );
+}
+

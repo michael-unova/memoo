@@ -1,10 +1,12 @@
-import { NavLink } from 'react-router-dom';
+import { NavLink, useLocation } from 'react-router-dom';
 import { Icon, type IconName } from './Icon';
 import { useApp } from '../AppContext';
 
-function Item({ to, icon, label, dot, count }: { to: string; icon: IconName; label: string; dot?: boolean; count?: number }) {
+function Item({ to, icon, label, dot, count, also }: { to: string; icon: IconName; label: string; dot?: boolean; count?: number; also?: string }) {
+  const loc = useLocation();
+  const extra = !!also && loc.pathname.startsWith(also);
   return (
-    <NavLink to={to} end={to === '/'} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+    <NavLink to={to} end={to === '/'} className={({ isActive }) => `nav-item${isActive || extra ? ' active' : ''}`}>
       <span className="nav-pill">
         <Icon name={icon} />
       </span>
@@ -28,7 +30,7 @@ export function BottomNav() {
       <Item to="/chats" icon="chat" label="Chats" count={unreadMessages} />
       <Item to="/albums" icon="image" label="Albums" />
       <Item to="/games" icon="game" label="Games" />
-      <Item to="/me" icon="user" label="Me" />
+      <Item to="/me" icon="user" label="Me" also="/space" />
     </nav>
   );
 }

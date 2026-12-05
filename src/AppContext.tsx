@@ -9,6 +9,7 @@ import { startPresence } from './data/presence';
 import { disablePush, refreshPush } from './data/push';
 import { watchNotifications, type Note } from './data/notifications';
 import { unreadCount } from './lib/status';
+import { NO_CHAMPIONS, watchChampions, type Champions } from './data/champions';
 import type { Conversation, Member } from './data/types';
 
 interface AppState {
@@ -24,6 +25,8 @@ interface AppState {
   unreadMessages: number;
   notes: Note[];
   unreadNotes: number;
+  /** This week's game champions (their badges show everywhere). */
+  champions: Champions;
   toast: (text: string) => void;
   logout: () => Promise<void>;
 }
@@ -41,6 +44,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [members, setMembers] = useState<Member[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [champions, setChampions] = useState<Champions>(NO_CHAMPIONS);
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -96,6 +100,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return watchNotifications(user.uid, setNotes, () => setNotes([]));
   }, [active, user]);
 
+  useEffect(() => {
+    if (!active) return;
+    return watchChampions(setChampions);
+  }, [active]);
+
   // Delivered: as soon as this device receives a newer message, tell the sender.
   useEffect(() => {
     if (!user) return;
@@ -147,6 +156,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     unreadMessages,
     notes,
     unreadNotes,
+    champions,
     toast,
     logout,
   };

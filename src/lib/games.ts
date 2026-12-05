@@ -116,3 +116,15 @@ export const POINTS = { chessWin: 30, chessDraw: 10, morpionWin: 10, lotoQuine: 
 export function monthKey(d = new Date()): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
+
+/** The Sunday that starts the game week, as "2026-11-29". */
+export function weekKey(d = new Date()): string {
+  const s = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay());
+  return `${s.getFullYear()}-${String(s.getMonth() + 1).padStart(2, '0')}-${String(s.getDate()).padStart(2, '0')}`;
+}
+
+/** Time left until Saturday 23:59:59 local time. */
+export function weekEndsIn(d = new Date()): number {
+  const end = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (6 - d.getDay()), 23, 59, 59);
+  return end.getTime() - d.getTime();
+}

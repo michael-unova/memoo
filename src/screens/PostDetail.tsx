@@ -3,6 +3,7 @@ import { useAsk } from '../components/Dialog';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
+import { NameBadges } from '../components/Badges';
 import { Icon } from '../components/Icon';
 import { PostCard } from '../components/PostCard';
 import { BackButton, Empty, Spinner } from '../components/ui';
@@ -117,7 +118,7 @@ export function PostDetail() {
                     <div className="grow" style={{ minWidth: 0 }}>
                       <div style={{ background: 'var(--sand-2)', borderRadius: 14, padding: '8px 12px' }}>
                         <div className="small" style={{ fontWeight: 700 }}>
-                          {a?.preferredName ?? 'Former member'} <span className="muted" style={{ fontWeight: 400 }}>{shortTime(c.createdAt)}</span>
+                          {a?.preferredName ?? 'Former member'} <NameBadges uid={c.authorId} size={13} /> <span className="muted" style={{ fontWeight: 400 }}>{shortTime(c.createdAt)}</span>
                         </div>
                         <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{c.text}</div>
                       </div>

@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
+import { AppStateContext } from '../AppContext';
+import { badgesOf } from '../data/champions';
+import { BadgeIcon } from './Badges';
 import { activeMood, moodStyle } from '../lib/catalog';
 import { initials } from '../lib/ids';
 import type { Member } from '../data/types';
@@ -25,10 +28,15 @@ interface Props {
   size?: number;
   showMood?: boolean;
   online?: boolean;
+  /** Show this week's champion badge (on by default for avatars of 34 px and more). */
+  badge?: boolean;
 }
 
-export function Avatar({ member, name, photoURL, size = 40, showMood = false, online = false }: Props) {
+export function Avatar({ member, name, photoURL, size = 40, showMood = false, online = false, badge = true }: Props) {
   const [broken, setBroken] = useState(false);
+  const app = useContext(AppStateContext);
+  const champ = badge && size >= 34 && member && app ? badgesOf(app.champions, member.uid)[0] : undefined;
+  const bs = Math.round(Math.min(40, Math.max(15, size * 0.38)));
   const label = member?.preferredName ?? name ?? '?';
   const src = (member?.photoURL ?? photoURL) || null;
   const [bg, fg] = colorsFor(member?.uid ?? label);
@@ -42,6 +50,11 @@ export function Avatar({ member, name, photoURL, size = 40, showMood = false, on
       {src && !broken ? <img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : initials(label)}
       {mood && <span className="ring" style={{ borderColor: moodStyle(mood).color }} />}
       {online && <span className="online" />}
+      {champ && (
+        <span className="avatar-badge" style={online ? { top: -bs * 0.15, right: -bs * 0.15 } : { bottom: -bs * 0.15, right: -bs * 0.15 }}>
+          <BadgeIcon kind={champ} size={bs} />
+        </span>
+      )}
     </span>
   );
 }

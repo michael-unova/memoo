@@ -64,5 +64,30 @@ service firebase.storage {
       allow read: if isMember() && inChat();
       allow create: if isMember() && request.auth.uid == uid && inChat() && (isImage(15) || isAudio(10));
     }
+    // Photos in notes: only the people the note is shared with can see them.
+    match /notes/{noteId}/{uid}/{file} {
+      function inNote() {
+        return request.auth.uid in firestore.get(/databases/(default)/documents/notes/$(noteId)).data.members;
+      }
+      allow read: if isMember() && inNote();
+      allow create: if isMember() && request.auth.uid == uid && inNote() && isImage(15);
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Receipts of My balance: private to the owner.
+    match /money/{uid}/{file} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create: if isMember() && request.auth.uid == uid && isImage(15);
+    }
+
+    // Trip receipts: only the people on the trip.
+    match /trips/{tripId}/{uid}/{file} {
+      function onTrip() {
+        return request.auth.uid in firestore.get(/databases/(default)/documents/trips/$(tripId)).data.members;
+      }
+      allow read: if isMember() && onTrip();
+      allow create: if isMember() && request.auth.uid == uid && onTrip() && isImage(15);
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
   }
 }

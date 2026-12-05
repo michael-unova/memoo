@@ -3,6 +3,7 @@ import { GoogleAuthProvider, browserLocalPersistence, browserPopupRedirectResolv
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getDatabase } from 'firebase/database';
 import { getStorage } from 'firebase/storage';
+import { useEmulators } from './emulator';
 
 const env = import.meta.env;
 
@@ -50,3 +51,6 @@ export const db = initializeFirestore(app, {
 });
 export const rtdb = getDatabase(app);
 export const storage = getStorage(app);
+
+// Local testing only: `VITE_USE_EMULATOR=1 npm run dev` talks to the Firebase emulators instead of the real project.
+if (env.DEV && env.VITE_USE_EMULATOR === '1') useEmulators(auth, db, rtdb, storage);

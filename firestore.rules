@@ -173,6 +173,49 @@ service cloud.firestore {
           && request.resource.data.presets is list && request.resource.data.presets.size() <= 6
           && request.resource.data.week is list && request.resource.data.week.size() == 7;
       }
+
+      // My space: private to the owner. Nobody else, admins included, can read it.
+      match /tasks/{taskId} {
+        allow read, delete: if isMember() && me() == uid;
+        allow create, update: if isMember() && me() == uid
+          && validString(request.resource.data.title, 200) && request.resource.data.title.size() > 0
+          && validString(request.resource.data.list, 30)
+          && (request.resource.data.due == null || request.resource.data.due.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+      }
+
+      match /space/{docId} {
+        allow read: if isMember() && me() == uid;
+        allow write: if isMember() && me() == uid && docId == 'settings'
+          && request.resource.data.keys().hasOnly(['lists', 'shiftBefore', 'shiftBeforeMin', 'evening', 'eveningAt']);
+      }
+
+      // My balance: private to the owner. Nobody else, admins included, can read it.
+      match /money/{docId} {
+        allow read: if isMember() && me() == uid;
+        allow write: if isMember() && me() == uid && docId == 'settings'
+          && request.resource.data.keys().hasOnly(['cats', 'goals'])
+          && (!('cats' in request.resource.data) || (request.resource.data.cats is list && request.resource.data.cats.size() <= 40));
+      }
+
+      match /txns/{txnId} {
+        allow read, delete: if isMember() && me() == uid;
+        allow create, update: if isMember() && me() == uid
+          && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000000
+          && request.resource.data.type in ['in', 'out']
+          && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && request.resource.data.month is string
+          && request.resource.data.date.matches(request.resource.data.month + '-[0-9]{2}')
+          && validString(request.resource.data.name, 80) && validString(request.resource.data.note, 300);
+      }
+
+      match /recurring/{recId} {
+        allow read, delete: if isMember() && me() == uid;
+        allow create, update: if isMember() && me() == uid
+          && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000000
+          && request.resource.data.type in ['in', 'out']
+          && request.resource.data.freq in ['daily', 'weekly', 'monthly', 'yearly']
+          && validString(request.resource.data.name, 60);
+      }
     }
 
     match /posts/{postId} {
@@ -366,13 +409,14 @@ service cloud.firestore {
       allow read: if isMember();
       allow create: if isMember()
         && request.resource.data.keys().hasOnly(['type', 'title', 'status', 'hostId', 'players', 'invited', 'maxPlayers', 'state', 'winners', 'result', 'createdAt', 'updatedAt'])
-        && request.resource.data.type in ['chess', 'loto', 'morpion']
+        && request.resource.data.type in ['chess', 'loto', 'morpion', 'ludo', 'fanorona']
         && request.resource.data.hostId == me()
         && request.resource.data.players == [me()]
         && request.resource.data.status == 'waiting'
         && request.resource.data.invited.size() <= 30
         && ((request.resource.data.type == 'loto' && request.resource.data.maxPlayers == 30)
-            || (request.resource.data.type != 'loto' && request.resource.data.maxPlayers == 2))
+            || (request.resource.data.type == 'ludo' && request.resource.data.maxPlayers in [2, 3, 4])
+            || (request.resource.data.type in ['chess', 'morpion', 'fanorona'] && request.resource.data.maxPlayers == 2))
         && request.resource.data.winners.size() == 0
         && request.resource.data.createdAt == request.time;
 
@@ -397,6 +441,14 @@ service cloud.firestore {
 
       allow delete: if isAdmin();
 
+      // Who is watching: one heartbeat doc per watcher.
+      match /watchers/{uid} {
+        allow read: if isMember();
+        allow create, update: if isMember() && me() == uid
+          && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at == request.time;
+        allow delete: if isMember() && me() == uid;
+      }
+
       match /chat/{messageId} {
         allow read: if isMember();
         allow create: if isMember()
@@ -412,6 +464,152 @@ service cloud.firestore {
     match /scores/{month}/players/{uid} {
       allow read: if isMember();
       allow write: if false;
+    }
+
+    // Weekly game points and player stats, written by Cloud Functions only.
+    match /weekly/{week}/players/{uid} {
+      allow read: if isMember();
+      allow write: if false;
+    }
+
+    match /stats/{uid} {
+      allow read: if isMember();
+      allow write: if false;
+    }
+
+    // This week's champions. Everyone can only add their own congratulations.
+    match /champions/{docId} {
+      allow read: if isMember();
+      allow update: if isMember() && docId == 'current'
+        && changed().hasOnly(['congrats'])
+        && request.resource.data.congrats.diff(resource.data.get('congrats', {})).affectedKeys().hasOnly([me()])
+        && request.resource.data.congrats[me()] == true;
+      allow create, delete: if false;
+    }
+
+    // Shared notes: the owner shares with colleagues who can edit or only view.
+    match /notes/{noteId} {
+      function noteKeys() {
+        return ['ownerId', 'title', 'text', 'checklist', 'color', 'photos', 'members', 'shares', 'groups', 'pinnedBy', 'updatedAt', 'updatedBy', 'createdAt'];
+      }
+      function validNote(d) {
+        return d.keys().hasOnly(noteKeys())
+          && validString(d.title, 120) && validString(d.text, 20000)
+          && d.checklist is list && d.checklist.size() <= 100
+          && d.photos is list && d.photos.size() <= 6
+          && validString(d.color, 9)
+          && d.members is list && d.members.size() <= 101
+          && d.shares is map && d.groups is list && d.groups.size() <= 5
+          && d.pinnedBy is list;
+      }
+      function pinOnlyMe() {
+        return request.resource.data.pinnedBy.toSet().difference(resource.data.pinnedBy.toSet())
+          .union(resource.data.pinnedBy.toSet().difference(request.resource.data.pinnedBy.toSet())).hasOnly([me()]);
+      }
+
+      allow read: if isMember() && me() in resource.data.members;
+      allow create: if isMember() && validNote(request.resource.data)
+        && request.resource.data.ownerId == me()
+        && request.resource.data.members == [me()]
+        && request.resource.data.shares.size() == 0
+        && request.resource.data.updatedBy == me()
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isMember() && validNote(request.resource.data) && (
+        // The owner changes anything but the owner.
+        (resource.data.ownerId == me() && request.resource.data.ownerId == me()
+          && me() in request.resource.data.members
+          && (!changed().hasAny(['pinnedBy']) || pinOnlyMe()))
+        // People with "Can edit" change the content.
+        || (me() in resource.data.members && resource.data.shares.get(me(), 'none') == 'edit'
+          && changed().hasOnly(['title', 'text', 'checklist', 'color', 'photos', 'updatedAt', 'updatedBy'])
+          && request.resource.data.updatedBy == me())
+        // Anyone the note is shared with pins it for themselves.
+        || (me() in resource.data.members && changed().hasOnly(['pinnedBy']) && pinOnlyMe())
+        // Someone it was shared with removes it from their notes.
+        || (me() in resource.data.members && resource.data.ownerId != me()
+          && changed().hasOnly(['members', 'shares', 'pinnedBy'])
+          && request.resource.data.members.toSet() == resource.data.members.toSet().difference([me()].toSet())
+          && !(me() in request.resource.data.shares))
+      );
+      allow delete: if isMember() && resource.data.ownerId == me();
+    }
+
+    // Reminders: one doc per ring, sent by the server. Private to the owner.
+    match /reminders/{remId} {
+      allow read, delete: if isMember() && resource.data.uid == me();
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['uid', 'kind', 'text', 'body', 'at', 'link', 'ref', 'sent', 'createdAt'])
+        && request.resource.data.uid == me()
+        && request.resource.data.sent == false
+        && request.resource.data.kind in ['task', 'note', 'manual', 'shift', 'evening']
+        && request.resource.data.at is number
+        && validString(request.resource.data.text, 140) && validString(request.resource.data.body, 200)
+        && validString(request.resource.data.link, 200) && request.resource.data.link.matches('^/.*')
+        && validString(request.resource.data.ref, 80);
+      allow update: if isMember() && resource.data.uid == me()
+        && changed().hasOnly(['at', 'sent'])
+        && request.resource.data.sent == false && request.resource.data.at is number;
+    }
+
+    // Group trips: members see the money; the organiser runs the trip.
+    match /trips/{tripId} {
+      function tripKeys() {
+        return ['name', 'start', 'end', 'organiserId', 'members', 'groupName', 'perPerson', 'methods', 'payments', 'status', 'closedAt', 'createdAt', 'spent'];
+      }
+      function trip() {
+        return get(/databases/$(database)/documents/trips/$(tripId)).data;
+      }
+
+      allow read: if isMember() && me() in resource.data.members;
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(tripKeys())
+        && request.resource.data.organiserId == me()
+        && me() in request.resource.data.members
+        && request.resource.data.members.size() >= 2 && request.resource.data.members.size() <= 60
+        && validString(request.resource.data.name, 60) && request.resource.data.name.size() > 0
+        && request.resource.data.perPerson is number && request.resource.data.perPerson > 0 && request.resource.data.perPerson <= 10000000000
+        && request.resource.data.payments.keys().hasOnly([me()])
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time;
+      allow update: if isMember() && request.resource.data.keys().hasOnly(tripKeys()) && (
+        // The organiser.
+        (resource.data.organiserId == me() && request.resource.data.organiserId == me()
+          && changed().hasOnly(['name', 'start', 'end', 'members', 'groupName', 'perPerson', 'methods', 'payments', 'status', 'closedAt'])
+          && me() in request.resource.data.members && request.resource.data.members.size() <= 60
+          && request.resource.data.status in ['open', 'closed'])
+        // A member says they paid.
+        || (me() in resource.data.members && resource.data.status == 'open'
+          && changed().hasOnly(['payments'])
+          && request.resource.data.payments.diff(resource.data.payments).affectedKeys().hasOnly([me()])
+          && request.resource.data.payments[me()].status == 'claimed'
+          && resource.data.payments.get(me(), {'status': 'none'}).status != 'paid')
+        // A member leaves.
+        || (me() in resource.data.members && resource.data.organiserId != me()
+          && changed().hasOnly(['members'])
+          && request.resource.data.members.toSet() == resource.data.members.toSet().difference([me()].toSet()))
+      );
+      allow delete: if isMember() && resource.data.organiserId == me();
+
+      match /expenses/{expenseId} {
+        allow read: if isMember() && me() in trip().members;
+        allow create: if isMember() && me() in trip().members && trip().status == 'open'
+          && request.resource.data.keys().hasOnly(['amount', 'label', 'category', 'paidBy', 'date', 'receipt', 'authorId', 'createdAt'])
+          && request.resource.data.authorId == me()
+          && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount <= 10000000000
+          && validString(request.resource.data.label, 80)
+          && (request.resource.data.paidBy == 'pot' || request.resource.data.paidBy in trip().members)
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isMember() && (resource.data.authorId == me() || trip().organiserId == me()) && trip().status == 'open';
+        allow update: if false;
+      }
+
+      match /nudges/{nudgeId} {
+        allow create: if isMember() && trip().organiserId == me()
+          && request.resource.data.keys().hasOnly(['by', 'to', 'createdAt'])
+          && request.resource.data.by == me()
+          && request.resource.data.to is list && request.resource.data.to.size() <= 60;
+        allow read, update, delete: if false;
+      }
     }
 
     match /conversations/{cid} {

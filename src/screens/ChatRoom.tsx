@@ -3,6 +3,7 @@ import { PHOTO_ACCEPT, snapshotFiles } from '../lib/media';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
+import { NameBadges } from '../components/Badges';
 import { Icon, Ticks } from '../components/Icon';
 import { VoicePlayer } from '../components/Voice';
 import { BackButton, Empty, Lightbox, MoodChip, Spinner } from '../components/ui';
@@ -322,7 +323,7 @@ export function ChatRoom() {
               <div id={`msg-${m.id}`} className={`msg ${mine ? 'mine' : 'theirs'}${firstOfRun ? ' gap' : ''}`}>
                 {!mine && conv.type === 'group' && firstOfRun && (
                   <Link to={`/u/${m.senderId}`} className="sender-name" style={{ color: 'var(--teal-dark)', textDecoration: 'none' }}>
-                    {sender?.preferredName ?? 'Former member'}
+                    {sender?.preferredName ?? 'Former member'} <NameBadges uid={m.senderId} size={13} />
                   </Link>
                 )}
                 <SwipeRow mine={mine} onReply={() => !m.deleted && startReply(m)} onHold={() => setActing(m)}>

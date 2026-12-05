@@ -96,3 +96,52 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
     </div>
   );
 }
+
+/** Tabs that look like a pill switch. */
+export function Segmented<T extends string>({ value, options, onChange, label, small }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string; small?: boolean }) {
+  return (
+    <div className={`seg${small ? ' seg-sm' : ''}`} role="tablist" aria-label={label} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((o) => (
+        <button key={o.value} role="tab" aria-selected={value === o.value} className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button role="switch" aria-checked={on} aria-label={label} disabled={disabled} className={`toggle${on ? ' on' : ''}`} onClick={() => onChange(!on)}>
+      <span />
+    </button>
+  );
+}
+
+export function Ring({ pct, size = 56, width = 7, color = 'var(--teal)', track = 'var(--sand)', children }: { pct: number; size?: number; width?: number; color?: string; track?: string; children?: ReactNode }) {
+  const r = (size - width) / 2;
+  const c = 2 * Math.PI * r;
+  const p = Math.max(0, Math.min(100, pct));
+  return (
+    <span className="ring-wrap" style={{ width: size, height: size }}>
+      <svg width={size} height={size} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={width} />
+        {p > 0 && <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={width} strokeLinecap="round" strokeDasharray={`${(c * p) / 100} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: 'stroke-dasharray 0.5s ease' }} />}
+      </svg>
+      <span className="ring-center">{children}</span>
+    </span>
+  );
+}
+
+export function Bar({ pct, color = 'var(--teal)', track = 'var(--sand)', height = 8 }: { pct: number; color?: string; track?: string; height?: number }) {
+  return (
+    <span className="bar" style={{ height, background: track, borderRadius: height }} role="presentation">
+      <span style={{ width: `${Math.max(0, Math.min(100, pct))}%`, background: color, borderRadius: height }} />
+    </span>
+  );
+}
+
+/** A small titled block inside a sheet or a screen. */
+export function FieldLabel({ children }: { children: ReactNode }) {
+  return <span className="field-label">{children}</span>;
+}

@@ -14,6 +14,90 @@ import { watchPresence, type Presence } from '../data/presence';
 import { disablePush, enablePush } from '../data/push';
 import { errorText } from '../data/util';
 import { shortTime } from '../lib/time';
+import { BadgeIcon, NameBadges } from '../components/Badges';
+import { CHAMP_GAMES, CHAMP_TITLE, badgesOf, watchStats, NO_STATS, type PlayerStats } from '../data/champions';
+import { watchNotes, watchReminders, watchTasks } from '../data/space';
+import { GAME_INFO, createGame } from '../data/games';
+import { isoOf } from '../lib/money';
+import type { GameType } from '../data/types';
+
+function MySpaceCard({ uid }: { uid: string }) {
+  const [notes, setNotes] = useState(0);
+  const [today, setToday] = useState(0);
+  const [next, setNext] = useState<number | null>(null);
+  useEffect(() => watchNotes(uid, (l) => setNotes(l.length), () => setNotes(0)), [uid]);
+  useEffect(() => {
+    const d = isoOf(new Date());
+    return watchTasks(uid, (l) => setToday(l.filter((t) => !t.done && t.due && t.due <= d).length), () => setToday(0));
+  }, [uid]);
+  useEffect(() => watchReminders(uid, (l) => setNext(l.find((r) => r.at > Date.now())?.at ?? null), () => setNext(null)), [uid]);
+  const nextText = next == null ? 'None' : isoOf(new Date(next)) === isoOf(new Date()) ? new Date(next).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : new Date(next).toLocaleDateString('en-GB', { weekday: 'short' });
+  return (
+    <Link to="/space" className="space-card">
+      <span className="row" style={{ justifyContent: 'space-between' }}>
+        <b style={{ fontFamily: 'var(--display)', fontSize: 20 }}>My space</b>
+        <Icon name="chevron" size={20} style={{ color: '#7FD8C2' }} />
+      </span>
+      <span className="space-stats">
+        <span>
+          <b>{notes}</b>
+          <small>Notes</small>
+        </span>
+        <span>
+          <b>{today}</b>
+          <small>Tasks today</small>
+        </span>
+        <span>
+          <b>{nextText}</b>
+          <small>Next reminder</small>
+        </span>
+      </span>
+      <span className="small" style={{ color: '#B9BDC8' }}>
+        Notes, to-do, reminders, my balance and group trips
+      </span>
+    </Link>
+  );
+}
+
+function Trophies({ stats }: { stats: PlayerStats }) {
+  const fav = Object.entries(stats.played).sort((a, b) => b[1] - a[1])[0]?.[0] as GameType | undefined;
+  const trophies = [...CHAMP_GAMES.filter((g) => (stats.champion[g] ?? 0) > 0).map((g) => ({ kind: g, title: CHAMP_TITLE[g].title, sub: `${stats.champion[g]} time${stats.champion[g] === 1 ? '' : 's'}` })), ...(stats.bestStreak >= 3 ? [{ kind: 'streak' as const, title: 'Win streak', sub: `${stats.bestStreak} in a row` }] : [])];
+  if (stats.games === 0 && trophies.length === 0) return null;
+  return (
+    <section className="stack" style={{ gap: 8 }} aria-label="Games">
+      {trophies.length > 0 && (
+        <>
+          <span className="section-label" style={{ margin: '4px 4px 0' }}>
+            Trophies
+          </span>
+          <div className="trophies">
+            {trophies.map((t) => (
+              <span key={t.kind} className="trophy">
+                <BadgeIcon kind={t.kind} size={40} />
+                <b>{t.title}</b>
+                <small>{t.sub}</small>
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+      <div className="card stat-row">
+        <span>
+          <b>{stats.games}</b>
+          <small>games</small>
+        </span>
+        <span>
+          <b>{stats.wins}</b>
+          <small>wins</small>
+        </span>
+        <span>
+          <b>{fav && GAME_INFO[fav] ? GAME_INFO[fav].label : '-'}</b>
+          <small>favourite</small>
+        </span>
+      </div>
+    </section>
+  );
+}
 
 function Row({ icon, label, to, onClick, tone }: { icon: IconName; label: string; to?: string; onClick?: () => void; tone?: string }) {
   const inner = (
@@ -50,6 +134,10 @@ export function Profile() {
   const member = memberById(uid);
   const [presence, setPresence] = useState<Presence | null>(null);
   const [push, refreshPush] = usePushState();
+  const [stats, setStats] = useState<PlayerStats>(NO_STATS);
+  const [challenge, setChallenge] = useState(false);
+  const { champions } = useApp();
+  useEffect(() => watchStats(uid, setStats), [uid]);
 
   useEffect(() => (isMe ? undefined : watchPresence(uid, setPresence)), [uid, isMe]);
 
@@ -125,8 +213,9 @@ export function Profile() {
           )}
         </div>
         <div>
-          <h1 className="title-lg" style={{ fontSize: 24 }}>
+          <h1 className="title-lg row" style={{ fontSize: 24, gap: 6 }}>
             {member.preferredName}
+            <NameBadges uid={uid} size={22} />
           </h1>
           <div className="muted" style={{ fontSize: 14 }}>
             @{member.nickname}
@@ -152,12 +241,24 @@ export function Profile() {
             </div>
           )}
         </div>
+        {badgesOf(champions, uid).map((g) => (
+          <span key={g} className="champ-chip">
+            <Icon name="trophy" size={15} /> {CHAMP_TITLE[g].title} this week
+          </span>
+        ))}
         <MoodChip member={member} />
         {member.bio && <p style={{ margin: 0, fontSize: 14, color: 'var(--ink-soft)' }}>{member.bio}</p>}
       </div>
 
       <div className="pad stack" style={{ marginTop: 16 }}>
+        {isMe && <MySpaceCard uid={uid} />}
+        {!isMe && (
+          <button className="btn btn-soft btn-block" onClick={() => setChallenge(true)}>
+            <Icon name="game" size={18} /> Challenge {member.preferredName.split(' ')[0]}
+          </button>
+        )}
         <CalendarView uid={uid} isMe={isMe} name={member.preferredName} />
+        <Trophies stats={stats} />
 
         {isMe && (
           <div className="list">
@@ -170,6 +271,34 @@ export function Profile() {
           </div>
         )}
       </div>
+
+      <Sheet open={challenge} onClose={() => setChallenge(false)} title={`Challenge ${member.preferredName}`}>
+        <div className="list" style={{ background: 'var(--sand-2)' }}>
+          {(['ludo', 'fanorona', 'chess', 'morpion'] as GameType[]).map((t) => (
+            <button
+              key={t}
+              className="list-item"
+              onClick={async () => {
+                setChallenge(false);
+                try {
+                  const id = t === 'ludo' ? await createGame(me.uid, 'ludo', [uid], { tokensPer: 2, players: 2, teams: false, pace: 'live', watchers: true }) : t === 'fanorona' ? await createGame(me.uid, 'fanorona', [uid], { pace: 'live' }) : await createGame(me.uid, t, [uid]);
+                  nav(`/games/${id}`);
+                } catch (e) {
+                  toast(errorText(e));
+                }
+              }}
+            >
+              <span className="grow">
+                <span className="title" style={{ display: 'block' }}>
+                  {GAME_INFO[t].label}
+                </span>
+                <span className="sub">{t === 'ludo' ? 'Quick game, 2 players' : t === 'fanorona' ? "Madagascar's game" : GAME_INFO[t].players}</span>
+              </span>
+              <Icon name="chevron" size={18} />
+            </button>
+          ))}
+        </div>
+      </Sheet>
 
       <Sheet open={confirmOut} onClose={() => !leaving && setConfirmOut(false)}>
         <div className="stack" style={{ gap: 16 }}>

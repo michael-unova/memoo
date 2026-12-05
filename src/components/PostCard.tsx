@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, FaceStack } from './Avatar';
+import { NameBadges } from './Badges';
 import { Icon } from './Icon';
 import { VoicePlayer } from './Voice';
 import { LinkEmbed, MusicBar } from './Music';
@@ -70,7 +71,7 @@ export function PostCard({ post, linkToDetail = true }: Props) {
         </Link>
         <div className="grow">
           <div className="post-name ellipsis">
-            {author?.preferredName ?? 'Former member'} {author?.nickname && <span>@{author.nickname}</span>}
+            {author?.preferredName ?? 'Former member'} <NameBadges uid={post.authorId} size={15} /> {author?.nickname && <span>@{author.nickname}</span>}
           </div>
           <div className="post-meta">{shortTime(post.createdAt)}</div>
         </div>
