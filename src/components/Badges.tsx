@@ -30,6 +30,15 @@ export function BadgeIcon({ kind, size = 22 }: { kind: ChampGame | 'streak'; siz
           <circle cx="12" cy="12" r="1.9" fill="#fff" />
         </>
       )}
+      {kind === 'dominoes' && (
+        <>
+          <rect x="8.5" y="5" width="7" height="14" rx="1.6" fill="#fff" />
+          <line x1="9.6" y1="12" x2="14.4" y2="12" stroke="#B45309" strokeWidth="0.9" />
+          <circle cx="12" cy="8.5" r="1.1" fill="#B45309" />
+          <circle cx="10.6" cy="14.4" r="1" fill="#B45309" />
+          <circle cx="13.4" cy="16.6" r="1" fill="#B45309" />
+        </>
+      )}
       {kind === 'chess' && <path d="M6 16.5h12l-1.2-7-3.3 3-1.5-5.5-1.5 5.5-3.3-3z" fill="#fff" />}
       {kind === 'streak' && <path d="M12 5.2l2 4.3 4.7.5-3.5 3.2 1 4.6L12 15.4l-4.2 2.4 1-4.6L5.3 10l4.7-.5z" fill="#fff" />}
     </svg>

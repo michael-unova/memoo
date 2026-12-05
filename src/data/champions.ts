@@ -2,11 +2,12 @@ import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTi
 import { db } from '../firebase';
 import { str, strArr } from './util';
 
-export type ChampGame = 'ludo' | 'fanorona' | 'chess';
-export const CHAMP_GAMES: ChampGame[] = ['ludo', 'fanorona', 'chess'];
+export type ChampGame = 'ludo' | 'fanorona' | 'dominoes' | 'chess';
+export const CHAMP_GAMES: ChampGame[] = ['ludo', 'fanorona', 'dominoes', 'chess'];
 export const CHAMP_TITLE: Record<ChampGame, { game: string; title: string }> = {
   ludo: { game: 'Ludo', title: 'Ludo champion' },
   fanorona: { game: 'Fanorona', title: 'Fanorona master' },
+  dominoes: { game: 'Dominoes', title: 'Domino master' },
   chess: { game: 'Chess', title: 'Chess champion' },
 };
 

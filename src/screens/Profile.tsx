@@ -15,6 +15,7 @@ import { disablePush, enablePush } from '../data/push';
 import { errorText } from '../data/util';
 import { shortTime } from '../lib/time';
 import { BadgeIcon, NameBadges } from '../components/Badges';
+import { watchClockStats, type ClockStats } from '../data/clock';
 import { CHAMP_GAMES, CHAMP_TITLE, badgesOf, watchStats, NO_STATS, type PlayerStats } from '../data/champions';
 import { watchNotes, watchReminders, watchTasks } from '../data/space';
 import { GAME_INFO, createGame } from '../data/games';
@@ -55,6 +56,25 @@ function MySpaceCard({ uid }: { uid: string }) {
       <span className="small" style={{ color: '#B9BDC8' }}>
         Notes, to-do, reminders, my balance and group trips
       </span>
+    </Link>
+  );
+}
+
+function ClockLink({ uid }: { uid: string }) {
+  const [c, setC] = useState<ClockStats | null>(null);
+  useEffect(() => watchClockStats(uid, setC), [uid]);
+  if (!c || c.total === 0) return null;
+  return (
+    <Link to={`/clock/album/${uid}`} className="card row link-card">
+      <Icon name="clock" size={20} />
+      <span className="grow" style={{ minWidth: 0 }}>
+        <b style={{ display: 'block' }}>Memoo o'clock</b>
+        <span className="small muted">
+          {c.total} photo{c.total === 1 ? '' : 's'}
+          {c.streak > 0 ? ` · 🔥 ${c.streak} days in a row` : ''}
+        </span>
+      </span>
+      <Icon name="chevron" size={18} style={{ color: 'var(--faint)' }} />
     </Link>
   );
 }
@@ -259,6 +279,7 @@ export function Profile() {
         )}
         <CalendarView uid={uid} isMe={isMe} name={member.preferredName} />
         <Trophies stats={stats} />
+        <ClockLink uid={uid} />
 
         {isMe && (
           <div className="list">
@@ -274,14 +295,14 @@ export function Profile() {
 
       <Sheet open={challenge} onClose={() => setChallenge(false)} title={`Challenge ${member.preferredName}`}>
         <div className="list" style={{ background: 'var(--sand-2)' }}>
-          {(['ludo', 'fanorona', 'chess', 'morpion'] as GameType[]).map((t) => (
+          {(['ludo', 'fanorona', 'dominoes', 'chess', 'morpion'] as GameType[]).map((t) => (
             <button
               key={t}
               className="list-item"
               onClick={async () => {
                 setChallenge(false);
                 try {
-                  const id = t === 'ludo' ? await createGame(me.uid, 'ludo', [uid], { tokensPer: 2, players: 2, teams: false, pace: 'live', watchers: true }) : t === 'fanorona' ? await createGame(me.uid, 'fanorona', [uid], { pace: 'live' }) : await createGame(me.uid, t, [uid]);
+                  const id = t === 'ludo' ? await createGame(me.uid, 'ludo', [uid], { tokensPer: 2, players: 2, teams: false, pace: 'live', watchers: true }) : t === 'fanorona' ? await createGame(me.uid, 'fanorona', [uid], { pace: 'live' }) : t === 'dominoes' ? await createGame(me.uid, 'dominoes', [uid], { players: 2, teams: false, quick: true, pace: 'live', watchers: true }) : await createGame(me.uid, t, [uid]);
                   nav(`/games/${id}`);
                 } catch (e) {
                   toast(errorText(e));
@@ -292,7 +313,7 @@ export function Profile() {
                 <span className="title" style={{ display: 'block' }}>
                   {GAME_INFO[t].label}
                 </span>
-                <span className="sub">{t === 'ludo' ? 'Quick game, 2 players' : t === 'fanorona' ? "Madagascar's game" : GAME_INFO[t].players}</span>
+                <span className="sub">{t === 'ludo' ? 'Quick game, 2 players' : t === 'fanorona' ? "Madagascar's game" : t === 'dominoes' ? 'Quick round, 2 players' : GAME_INFO[t].players}</span>
               </span>
               <Icon name="chevron" size={18} />
             </button>

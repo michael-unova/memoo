@@ -14,7 +14,7 @@ import { logger } from 'firebase-functions';
 setGlobalOptions({ region: 'europe-west1', maxInstances: 3, cpu: 'gcf_gen1', memory: '256MiB' });
 
 initializeApp();
-const db = getFirestore();
+export const db = getFirestore();
 
 const REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'thanks'];
 const TYPE_LABEL: Record<string, string> = { info: 'Info', event: 'Event', dresscode: 'Dress code', urgent: 'URGENT' };
@@ -39,7 +39,7 @@ async function tokensFor(uids: string[]): Promise<{ token: string; uid: string; 
   return out;
 }
 
-async function push(uids: string[], msg: PushMessage): Promise<void> {
+export async function push(uids: string[], msg: PushMessage): Promise<void> {
   if (uids.length === 0) return;
   const all = await tokensFor(uids);
   const data: Record<string, string> = { title: msg.title, body: msg.body, link: msg.link, tag: msg.tag, urgent: msg.urgent ? '1' : '0', ...(msg.extra ?? {}) };
@@ -81,7 +81,7 @@ async function push(uids: string[], msg: PushMessage): Promise<void> {
 
 
 /* In-app notifications (the bell), written next to each push */
-type NoteType = 'post' | 'urgent' | 'mention' | 'reaction' | 'comment' | 'game' | 'album' | 'idea' | 'reminder' | 'note' | 'trip' | 'money' | 'champion';
+type NoteType = 'post' | 'urgent' | 'mention' | 'reaction' | 'comment' | 'game' | 'album' | 'idea' | 'reminder' | 'note' | 'trip' | 'money' | 'champion' | 'secret' | 'clock';
 
 interface Note {
   type: NoteType;
@@ -92,7 +92,7 @@ interface Note {
 }
 
 /** Writes one notification per person. With an id, it replaces the previous one (to group reactions). */
-async function notify(uids: string[], note: Note, id?: string): Promise<void> {
+export async function notify(uids: string[], note: Note, id?: string): Promise<void> {
   const targets = Array.from(new Set(uids.filter((u) => u && u !== note.actorId)));
   for (let i = 0; i < targets.length; i += 400) {
     const batch = db.batch();
@@ -115,13 +115,13 @@ async function mentioned(text: string): Promise<string[]> {
 
 const EMOJI: Record<string, string> = { like: '\u{1F44D}', love: '❤️', haha: '\u{1F602}', wow: '\u{1F62E}', sad: '\u{1F622}', thanks: '\u{1F64F}' };
 
-async function nameOf(uid: string): Promise<string> {
+export async function nameOf(uid: string): Promise<string> {
   const snap = await db.collection('users').doc(uid).get();
   const n = snap.get('preferredName');
   return typeof n === 'string' && n ? n : 'Someone';
 }
 
-function clip(text: string, max = 120): string {
+export function clip(text: string, max = 120): string {
   const t = text.replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
@@ -433,7 +433,7 @@ async function award(uid: string, points: number, win: boolean): Promise<void> {
     .set({ points: FieldValue.increment(points), wins: FieldValue.increment(win ? 1 : 0), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
 }
 
-const GAME_LABEL: Record<string, string> = { chess: 'chess', loto: 'loto', morpion: 'morpion', ludo: 'Ludo', fanorona: 'Fanorona' };
+const GAME_LABEL: Record<string, string> = { chess: 'chess', loto: 'loto', morpion: 'morpion', ludo: 'Ludo', fanorona: 'Fanorona', dominoes: 'dominoes' };
 
 export const onGameCreated = onDocumentCreated('games/{gameId}', async (event) => {
   const g = event.data?.data();
@@ -472,10 +472,10 @@ export const onGameUpdated = onDocumentUpdated('games/{gameId}', async (event) =
   }
 
   // Between calls: tell the next player it is their turn.
-  if (after.status === 'playing' && (after.type === 'ludo' || after.type === 'fanorona') && after.state?.setup?.pace === 'async') {
+  if (after.status === 'playing' && (after.type === 'ludo' || after.type === 'fanorona' || after.type === 'dominoes') && after.state?.setup?.pace === 'async') {
     const turnOf = (g: FirebaseFirestore.DocumentData): string | null => {
       if (g.status !== 'playing' || !g.state) return null;
-      if (g.type === 'ludo') return Array.isArray(g.state.order) ? (g.state.order[Number(g.state.turn) || 0] ?? null) : null;
+      if (g.type === 'ludo' || g.type === 'dominoes') return Array.isArray(g.state.order) ? (g.state.order[Number(g.state.turn) || 0] ?? null) : null;
       return g.state.turn === 'b' ? g.state.b ?? null : g.state.a ?? null;
     };
     const was = turnOf(before);
@@ -501,17 +501,21 @@ export const onGameUpdated = onDocumentUpdated('games/{gameId}', async (event) =
 });
 
 export { adminUser } from './admin';
+export { onSecretUpdated, onSecretCreated, onSecretMessage } from './secret';
+export { onShotCreated } from './clock';
+import { secretSchedule } from './secret';
+import { memooClock } from './clock';
 
 /* ---------- Weekly champions ---------- */
 
 const MG_OFFSET = 3 * 3600 * 1000; // Madagascar time, no daylight saving
 
-function mgParts(ms = Date.now()): { y: number; m: number; d: number; dow: number; hh: number; mm: number } {
+export function mgParts(ms = Date.now()): { y: number; m: number; d: number; dow: number; hh: number; mm: number } {
   const t = new Date(ms + MG_OFFSET);
   return { y: t.getUTCFullYear(), m: t.getUTCMonth(), d: t.getUTCDate(), dow: t.getUTCDay(), hh: t.getUTCHours(), mm: t.getUTCMinutes() };
 }
 
-function isoUTC(y: number, m: number, d: number): string {
+export function isoUTC(y: number, m: number, d: number): string {
   const t = new Date(Date.UTC(y, m, d));
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
 }
@@ -522,7 +526,7 @@ function weekOf(ms = Date.now()): string {
   return isoUTC(p.y, p.m, p.d - p.dow);
 }
 
-function todayMG(ms = Date.now()): string {
+export function todayMG(ms = Date.now()): string {
   const p = mgParts(ms);
   return isoUTC(p.y, p.m, p.d);
 }
@@ -549,13 +553,13 @@ async function recordGame(gameId: string, g: FirebaseFirestore.DocumentData): Pr
 
   let pts: Record<string, number> = {};
   if (g.type === 'ludo') pts = ludoPoints(g.state ?? {}, winners);
-  else if (g.type === 'fanorona' || g.type === 'chess') {
+  else if (g.type === 'fanorona' || g.type === 'chess' || g.type === 'dominoes') {
     if (winners.length) winners.forEach((u) => (pts[u] = 3));
     else if (g.result === 'draw' || g.result === 'stalemate') players.forEach((u) => (pts[u] = 1));
   }
   const week = weekOf();
   const batch = db.batch();
-  if (g.type === 'ludo' || g.type === 'fanorona' || g.type === 'chess') {
+  if (g.type === 'ludo' || g.type === 'fanorona' || g.type === 'chess' || g.type === 'dominoes') {
     for (const [uid, p] of Object.entries(pts)) {
       batch.set(
         db.collection('weekly').doc(week).collection('players').doc(uid),
@@ -590,8 +594,8 @@ async function recordGame(gameId: string, g: FirebaseFirestore.DocumentData): Pr
   );
 }
 
-const CHAMP_GAMES = ['ludo', 'fanorona', 'chess'] as const;
-const CHAMP_TITLE: Record<string, string> = { ludo: 'Ludo champion', fanorona: 'Fanorona master', chess: 'Chess champion' };
+const CHAMP_GAMES = ['ludo', 'fanorona', 'dominoes', 'chess'] as const;
+const CHAMP_TITLE: Record<string, string> = { ludo: 'Ludo champion', fanorona: 'Fanorona master', dominoes: 'Domino master', chess: 'Chess champion' };
 
 /** On Sunday, crown last week's best player of each game. */
 async function crownChampions(): Promise<void> {
@@ -805,6 +809,8 @@ export const everyMinute = onSchedule({ schedule: 'every 1 minutes', timeZone: '
   const p = mgParts();
   if (p.mm % 10 === 0) await processRecurring().catch((err) => logger.error('recurring failed', { err: String(err) }));
   if (p.dow === 0 && p.mm % 10 === 5) await crownChampions().catch((err) => logger.error('champions failed', { err: String(err) }));
+  await memooClock().catch((err) => logger.error('memoo o\'clock failed', { err: String(err) }));
+  if (p.mm % 5 === 0) await secretSchedule().catch((err) => logger.error('secret friend schedule failed', { err: String(err) }));
 });
 
 /* ---------- Shared notes ---------- */

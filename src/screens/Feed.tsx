@@ -12,6 +12,8 @@ import { PostCard } from '../components/PostCard';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { PushBanner } from '../components/PushBanner';
 import { ChampionsCard, TodayCard } from '../components/TodayCard';
+import { SecretCards } from './Secret';
+import { ClockCard } from './Clock';
 import { Empty, Sheet } from '../components/ui';
 import { useStories } from '../hooks/useStories';
 import { POST_TYPES, POST_TYPE_ORDER, activeMood, moodStyle, type PostType } from '../lib/catalog';
@@ -114,6 +116,8 @@ export function Feed() {
         </div>
 
         <div className="pad stack" style={{ gap: 10, marginBottom: 12 }}>
+          <ClockCard />
+          <SecretCards />
           <ChampionsCard />
           <TodayCard />
         </div>

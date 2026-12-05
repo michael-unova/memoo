@@ -44,6 +44,11 @@ const MoneyCategories = lazy(() => import('./screens/MoneyScreens').then((m) => 
 const MoneyRecurring = lazy(() => import('./screens/MoneyScreens').then((m) => ({ default: m.MoneyRecurring })));
 const MoneyGoal = lazy(() => import('./screens/MoneyScreens').then((m) => ({ default: m.MoneyGoal })));
 const TripDetail = lazy(() => import('./screens/Trips').then((m) => ({ default: m.TripDetail })));
+const SecretScreen = lazy(() => import('./screens/Secret').then((m) => ({ default: m.SecretScreen })));
+const SecretChat = lazy(() => import('./screens/Secret').then((m) => ({ default: m.SecretChat })));
+const ClockToday = lazy(() => import('./screens/Clock').then((m) => ({ default: m.ClockToday })));
+const ClockCamera = lazy(() => import('./screens/Clock').then((m) => ({ default: m.ClockCamera })));
+const ClockAlbum = lazy(() => import('./screens/Clock').then((m) => ({ default: m.ClockAlbum })));
 const TripPaid = lazy(() => import('./screens/Trips').then((m) => ({ default: m.TripPaid })));
 
 const NAV_ROUTES = [/^\/$/, /^\/chats$/, /^\/albums(\/[^/]+)?$/, /^\/games$/, /^\/ideas(\/[^/]+)?$/, /^\/humeur$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/post\/[^/]+$/, /^\/admin$/, /^\/search$/, /^\/notifications$/, /^\/space$/, /^\/games\/champions$/];
@@ -131,6 +136,11 @@ function Shell() {
           <Route path="/space/goal" element={<MoneyGoal />} />
           <Route path="/trips/:id" element={<TripDetail />} />
           <Route path="/trips/:id/paid" element={<TripPaid />} />
+          <Route path="/secret/:id" element={<SecretScreen />} />
+          <Route path="/secret/:id/chat/:mode" element={<SecretChat />} />
+          <Route path="/clock" element={<ClockToday />} />
+          <Route path="/clock/camera" element={<ClockCamera />} />
+          <Route path="/clock/album/:uid" element={<ClockAlbum />} />
           <Route path="/stories/:uid" element={<StoryViewer />} />
           <Route path="/search" element={<Search />} />
           <Route path="/notifications" element={<Notifications />} />

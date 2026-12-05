@@ -22,6 +22,8 @@ const BADGE: Record<NoteType, { icon: IconName; bg: string; fg: string }> = {
   trip: { icon: 'flag', bg: '#2F6FD6', fg: '#fff' },
   money: { icon: 'star', bg: '#0E7C66', fg: '#fff' },
   champion: { icon: 'trophy', bg: '#D97706', fg: '#fff' },
+  secret: { icon: 'gift', bg: '#C0262D', fg: '#fff' },
+  clock: { icon: 'clock', bg: '#F0743E', fg: '#fff' },
 };
 
 type Filter = 'all' | 'mentions' | 'games';

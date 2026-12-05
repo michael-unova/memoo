@@ -30,6 +30,7 @@ import {
   type FanoronaState,
   type Side,
 } from '../lib/fanorona';
+import { LIVE_TURN_MS as DOM_TURN_MS, applyDrawOrPass, applyLeave as domLeave, applyPlay, autoMove, current as domCurrent, newDominoes, nextRound, readDominoes, type DomState } from '../lib/dominoes';
 import type { Game, GameChatMessage, GameType } from './types';
 import { ms, str, strArr } from './util';
 
@@ -39,7 +40,18 @@ export const GAME_INFO: Record<GameType, { label: string; players: string; min: 
   morpion: { label: 'Morpion', players: '2 players', min: 2, max: 2, color: '#F472B6' },
   ludo: { label: 'Ludo', players: '2 to 4 players · teams', min: 2, max: 4, color: '#D9443A' },
   fanorona: { label: 'Fanorona', players: "Madagascar's game · 2 players", min: 2, max: 2, color: '#7A5A2E' },
+  dominoes: { label: 'Dominoes', players: '2 to 4 players · teams', min: 2, max: 4, color: '#0A5E4D' },
 };
+
+export interface DominoOptions {
+  /** In 2 vs 2, the host's partner. */
+  partner?: string | null;
+  players: 2 | 3 | 4;
+  teams: boolean;
+  quick: boolean;
+  pace: LudoPace;
+  watchers: boolean;
+}
 
 export interface LudoOptions {
   tokensPer: 2 | 4;
@@ -56,7 +68,7 @@ export interface FanoronaOptions {
 export const LOTO_INTERVAL_MS = 6000;
 
 function toGame(id: string, x: Record<string, unknown>): Game {
-  const type: GameType = x.type === 'loto' || x.type === 'morpion' || x.type === 'ludo' || x.type === 'fanorona' ? x.type : 'chess';
+  const type: GameType = x.type === 'loto' || x.type === 'morpion' || x.type === 'ludo' || x.type === 'fanorona' || x.type === 'dominoes' ? x.type : 'chess';
   return {
     id,
     type,
@@ -98,7 +110,11 @@ export function watchGame(id: string, cb: (g: Game | null) => void, onError?: (e
   );
 }
 
-function initialState(type: GameType, opts?: LudoOptions | FanoronaOptions): Record<string, unknown> {
+function initialState(type: GameType, opts?: LudoOptions | FanoronaOptions | DominoOptions): Record<string, unknown> {
+  if (type === 'dominoes') {
+    const o = (opts as DominoOptions | undefined) ?? { players: 4, teams: true, quick: false, pace: 'live', watchers: true };
+    return { setup: { teams: o.teams && o.players === 4, quick: o.quick, pace: o.pace, watchers: o.watchers, partner: o.partner ?? null } };
+  }
   if (type === 'ludo') {
     const o = (opts as LudoOptions | undefined) ?? { tokensPer: 4, players: 4, teams: false, pace: 'live', watchers: true };
     return { setup: { tokensPer: o.tokensPer, teams: o.teams && o.players === 4, pace: o.pace, watchers: o.watchers } };
@@ -111,8 +127,8 @@ function initialState(type: GameType, opts?: LudoOptions | FanoronaOptions): Rec
   return { drawn: [], lastDrawAt: null, quine: null, carton: null };
 }
 
-export async function createGame(me: string, type: GameType, invited: string[], opts?: LudoOptions | FanoronaOptions): Promise<string> {
-  const maxPlayers = type === 'ludo' ? ((opts as LudoOptions | undefined)?.players ?? 4) : GAME_INFO[type].max;
+export async function createGame(me: string, type: GameType, invited: string[], opts?: LudoOptions | FanoronaOptions | DominoOptions): Promise<string> {
+  const maxPlayers = type === 'ludo' || type === 'dominoes' ? ((opts as LudoOptions | DominoOptions | undefined)?.players ?? 4) : GAME_INFO[type].max;
   const r = await addDoc(collection(db, 'games'), {
     type,
     title: GAME_INFO[type].label,
@@ -152,6 +168,11 @@ export async function joinGame(id: string, me: string): Promise<void> {
         update.status = 'playing';
         update.state = ludoStart(g.state, players);
       }
+    } else if (g.type === 'dominoes') {
+      if (players.length === g.maxPlayers) {
+        update.status = 'playing';
+        update.state = domStart(g.state, players);
+      }
     } else if (g.type === 'fanorona') {
       if (players.length === 2) {
         update.status = 'playing';
@@ -177,6 +198,12 @@ export async function leaveGame(id: string, me: string): Promise<void> {
     if (g.status === 'waiting') {
       if (g.hostId === me) tx.update(ref, { status: 'finished', result: 'Cancelled by the host', updatedAt: serverTimestamp() });
       else tx.update(ref, { players: arrayRemove(me), updatedAt: serverTimestamp() });
+      return;
+    }
+    if (g.status === 'playing' && g.type === 'dominoes') {
+      const st = readDominoes(g.state);
+      if (!st) return;
+      tx.update(ref, domUpdate(g.state, domLeave(st, me, Date.now())));
       return;
     }
     if (g.status === 'playing' && g.type === 'ludo') {
@@ -446,7 +473,7 @@ export async function startLudo(id: string, me: string): Promise<void> {
     if (g.players.length < 2) throw new Error('Wait for at least one more player');
     const setup = (g.state.setup ?? {}) as Record<string, unknown>;
     if (setup.teams === true && g.players.length !== 4) throw new Error('Teams need 4 players');
-    tx.update(ref, { status: 'playing', state: ludoStart(g.state, g.players), updatedAt: serverTimestamp() });
+    tx.update(ref, { status: 'playing', state: g.type === 'dominoes' ? domStart(g.state, g.players) : ludoStart(g.state, g.players), updatedAt: serverTimestamp() });
   });
 }
 
@@ -601,6 +628,15 @@ export async function rematch(g: Game, me: string): Promise<string> {
     });
   }
   if (g.type === 'fanorona') return createGame(me, 'fanorona', others, { pace: setup.pace === 'async' ? 'async' : 'live' });
+  if (g.type === 'dominoes')
+    return createGame(me, 'dominoes', others, {
+      players: Math.min(4, Math.max(2, g.players.length)) as 2 | 3 | 4,
+      teams: setup.teams === true,
+      quick: setup.quick === true,
+      pace: setup.pace === 'async' ? 'async' : 'live',
+      watchers: setup.watchers !== false,
+      partner: typeof setup.partner === 'string' ? (setup.partner === me ? g.hostId : setup.partner) : null,
+    });
   return createGame(me, g.type, others);
 }
 
@@ -611,3 +647,59 @@ export function watchMyGames(me: string, cb: (list: Game[]) => void): () => void
     () => cb([]),
   );
 }
+
+/* Dominoes */
+
+function domStart(state: Record<string, unknown>, players: string[]): Record<string, unknown> {
+  const setup = (state.setup ?? {}) as Record<string, unknown>;
+  let order = [...players];
+  // Partners sit opposite: seats 1 and 3 play together.
+  const partner = typeof setup.partner === 'string' ? setup.partner : null;
+  if (setup.teams === true && order.length === 4 && partner && order.includes(partner) && order[0] !== partner) {
+    const rest = order.filter((u) => u !== order[0] && u !== partner);
+    order = [order[0], rest[0], partner, rest[1]];
+  }
+  const st = newDominoes(order, { teams: setup.teams === true, pace: setup.pace === 'async' ? 'async' : 'live', quick: setup.quick === true, watchers: setup.watchers !== false }, Date.now());
+  return { setup, ...st };
+}
+
+function domUpdate(prev: Record<string, unknown>, next: DomState): Record<string, unknown> {
+  const update: Record<string, unknown> = { state: { setup: prev.setup ?? {}, ...next }, updatedAt: serverTimestamp() };
+  if (next.over) {
+    update.status = 'finished';
+    update.winners = next.winners;
+    update.result = next.left.length && next.winners.length && next.lastRound === null ? 'left' : 'points';
+  }
+  return update;
+}
+
+async function domTx(id: string, fn: (s: DomState, g: Game) => DomState | null): Promise<DomState | null> {
+  return runTransaction(db, async (tx) => {
+    const ref = doc(db, 'games', id);
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return null;
+    const g = toGame(snap.id, snap.data());
+    if (g.status !== 'playing') return null;
+    const s = readDominoes(g.state);
+    if (!s) return null;
+    const next = fn(s, g);
+    if (!next || next === s) return null;
+    tx.update(ref, domUpdate(g.state, next));
+    return next;
+  });
+}
+
+export const domPlay = (id: string, me: string, tile: number, side: 'l' | 'r') => domTx(id, (s) => applyPlay(s, me, tile, side, Date.now()));
+export const domDraw = (id: string, me: string) => domTx(id, (s) => applyDrawOrPass(s, me, Date.now()));
+
+/** Anyone in the game deals the next round once the pause is over. */
+export const domNextRound = (id: string, me: string) =>
+  domTx(id, (s, g) => (g.players.includes(me) && s.between && Date.now() - s.turnStartedAt > 4000 ? nextRound(s, Date.now()) : null));
+
+/** Live games: plays for a player whose time ran out. */
+export const domAutoplay = (id: string, me: string) =>
+  domTx(id, (s, g) => {
+    if (!g.players.includes(me) || s.pace !== 'live' || s.between || s.over) return null;
+    if (Date.now() - s.turnStartedAt < DOM_TURN_MS + 1500) return null;
+    return autoMove(s, domCurrent(s), Date.now());
+  });

@@ -29,7 +29,7 @@ import {
 import { errorText } from '../data/util';
 import { chessClocks, clockText, hasCarton, hasQuine, lotoCard, morpionTurn, POINTS, type Cell } from '../lib/games';
 import type { Game, GameChatMessage, Member } from '../data/types';
-import { FanoronaRoom, LudoRoom } from './BoardGames';
+import { DominoesRoom, FanoronaRoom, LudoRoom } from './BoardGames';
 
 const GLYPH: Record<string, string> = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
 
@@ -412,6 +412,7 @@ export function GameRoom() {
 
   if (game.type === 'ludo') return <LudoRoom game={game} />;
   if (game.type === 'fanorona') return <FanoronaRoom game={game} />;
+  if (game.type === 'dominoes') return <DominoesRoom game={game} />;
 
   const info = GAME_INFO[game.type];
   const inGame = game.players.includes(me.uid);

@@ -7,7 +7,8 @@ import { FANO_COLORS, FanoronaBoard } from '../components/FanoronaBoard';
 import { Icon } from '../components/Icon';
 import { Bubbles } from '../components/Loader';
 import { Dice, LudoBoard } from '../components/LudoBoard';
-import { BackButton, Sheet } from '../components/ui';
+import { DominoHand, DominoTable, SmallTiles, TileBacks } from '../components/DominoBoard';
+import { BackButton, Bar, Sheet } from '../components/ui';
 import { CHAMP_TITLE, startWatching, watchWatchers, watchWeek, type ChampGame, type WeekRow } from '../data/champions';
 import { sendText } from '../data/chat';
 import {
@@ -22,6 +23,10 @@ import {
   ludoRoll,
   readFano,
   rematch,
+  domAutoplay,
+  domDraw,
+  domNextRound,
+  domPlay,
   sendGameChat,
   startLudo,
   watchGameChat,
@@ -31,6 +36,7 @@ import { LIVE_MOVE_MS, count, legalMoves as fanoLegal, movablePieces, type FMove
 import { weekKey } from '../lib/games';
 import { HOME, LIVE_TURN_MS, LUDO_COLORS, current, legalMoves, ludoPoints, progress, readLudo, type LudoState } from '../lib/ludo';
 import type { Game, GameChatMessage } from '../data/types';
+import { LIVE_TURN_MS as DOM_TURN_MS, TARGET, current as domCurrent, fits, handPips, playable as domPlayable, readDominoes, sideOf, type DomState } from '../lib/dominoes';
 
 export const QUICK_REACTIONS = ['Haha', 'Nice!', 'Oops', 'Hurry up', 'GG'];
 
@@ -67,7 +73,7 @@ function RoomHeader({ title, sub, game }: { title: string; sub: string; game: Ga
   );
 }
 
-function ChatLine({ gameId, canTalk }: { gameId: string; canTalk: boolean }) {
+function ChatLine({ gameId, canTalk, reactions = QUICK_REACTIONS }: { gameId: string; canTalk: boolean; reactions?: string[] }) {
   const me = useMe();
   const { memberById, toast } = useApp();
   const [msgs, setMsgs] = useState<GameChatMessage[]>([]);
@@ -107,7 +113,7 @@ function ChatLine({ gameId, canTalk }: { gameId: string; canTalk: boolean }) {
       )}
       {canTalk && (
         <div className="quick-reacts" aria-label="Quick reactions">
-          {QUICK_REACTIONS.map((r) => (
+          {reactions.map((r) => (
             <button key={r} className="chip" onClick={() => send(r)}>
               {r}
             </button>
@@ -746,3 +752,343 @@ export function FanoronaRoom({ game }: { game: Game }) {
   );
 }
 
+
+/* Dominoes */
+
+const TEAM_COLORS = { mine: '#0E7C66', theirs: '#C2410C' };
+export const DOM_REACTIONS = ['Good one, partner!', 'Block them!', 'Oops', 'GG'];
+
+export function DominoesRoom({ game }: { game: Game }) {
+  const me = useMe();
+  const { memberById, toast } = useApp();
+  const nav = useNavigate();
+  const ask = useAsk();
+  const now = useNow(500);
+  const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState<number | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const autoKey = useRef('');
+  const roundKey = useRef('');
+  const s = useMemo(() => (game.status === 'waiting' ? null : readDominoes(game.state)), [game.state, game.status]);
+  const setup = (game.state.setup ?? {}) as Record<string, unknown>;
+  const inGame = game.players.includes(me.uid);
+  const first = (u: string) => (u === me.uid ? 'You' : (memberById(u)?.preferredName ?? 'Player').split(' ')[0]);
+  const sub = `${setup.teams ? '2 vs 2' : `${game.maxPlayers} players`} · ${setup.quick ? 'Quick' : `First to ${TARGET}`} · ${setup.pace === 'async' ? 'Between calls' : 'Live'}`;
+
+  const myTurn = !!s && game.status === 'playing' && !s.between && domCurrent(s) === me.uid && !s.left.includes(me.uid);
+  const can = myTurn && s ? domPlayable(s, me.uid) : [];
+
+  const act = useCallback(
+    async (fn: () => Promise<unknown>) => {
+      setBusy(true);
+      try {
+        await fn();
+      } catch (e) {
+        toast(errorText(e));
+      } finally {
+        setBusy(false);
+      }
+    },
+    [toast],
+  );
+
+  // Live games: play for a player whose time is up.
+  useEffect(() => {
+    if (!s || game.status !== 'playing' || s.pace !== 'live' || s.between || !inGame) return;
+    const key = `${s.round}:${s.turn}:${s.turnStartedAt}`;
+    if (now - s.turnStartedAt > DOM_TURN_MS + 1500 && autoKey.current !== key) {
+      autoKey.current = key;
+      domAutoplay(game.id, me.uid).catch(() => undefined);
+    }
+  }, [now, s, game.status, game.id, inGame, me.uid]);
+
+  // Between rounds: deal the next one after a short pause.
+  useEffect(() => {
+    if (!s || !s.between || !inGame) return;
+    const key = `${s.round}`;
+    if (now - s.turnStartedAt > 6000 && roundKey.current !== key) {
+      roundKey.current = key;
+      domNextRound(game.id, me.uid).catch(() => undefined);
+    }
+  }, [now, s, inGame, game.id, me.uid]);
+
+  if (game.status === 'waiting' || !s) {
+    return (
+      <main className="screen no-nav">
+        <RoomHeader title="Dominoes" sub={sub} game={game} />
+        <div className="pad stack">
+          <WaitingRoom game={game}>{setup.teams === true && <div className="small muted">Teams: seats 1 and 3 play against seats 2 and 4.</div>}</WaitingRoom>
+          <ChatLine gameId={game.id} canTalk />
+        </div>
+      </main>
+    );
+  }
+
+  const mySide = inGame ? sideOf(s, me.uid) : null;
+  const turnUid = domCurrent(s);
+  const left = Math.min(DOM_TURN_MS / 1000, Math.max(0, Math.ceil((DOM_TURN_MS - (now - s.turnStartedAt)) / 1000)));
+  const hidden = !s.watchers && !inGame;
+  const sideLabel = (side: string) => (s.teams ? s.order.filter((u) => sideOf(s, u) === side).map(first).join(' + ') : first(side));
+  const sides = Object.keys(s.scores).sort((a, b) => (a === mySide ? -1 : b === mySide ? 1 : 0));
+
+  const tap = (id: number) => {
+    if (!myTurn || busy) return;
+    const f = fits(s, id);
+    if (f.length === 1) return void act(() => domPlay(game.id, me.uid, id, f[0]));
+    if (f.length === 2) setChoosing(id);
+  };
+  const playOn = (side: 'l' | 'r') => {
+    if (choosing == null) return;
+    const id = choosing;
+    setChoosing(null);
+    void act(() => domPlay(game.id, me.uid, id, side));
+  };
+
+  const last = s.lastMove;
+  let line = '';
+  if (myTurn) line = can.length ? (can.length === 1 ? '1 tile fits: tap it to play.' : `${can.length} tiles fit: tap one to play it.`) : s.pile.length ? 'No tile fits: draw from the pile.' : 'No tile fits: you pass.';
+  else if (last && last.id === null && last.uid !== me.uid) line = last.drew ? `${first(last.uid)} drew ${last.drew} tile${last.drew === 1 ? '' : 's'}${s.hands[last.uid] ? '' : ''}` : `${first(last.uid)} passed`;
+  else line = `${first(turnUid)} is playing`;
+
+  return (
+    <main className="screen no-nav">
+      <RoomHeader title={`Dominoes${s.teams ? ' · 2 vs 2' : ''}`} sub={sub} game={game} />
+      <div className="pad stack" style={{ gap: 10 }}>
+        <div className="dom-seats">
+          {s.order.map((u) => {
+            const mine = mySide != null && sideOf(s, u) === mySide;
+            const col = mine ? TEAM_COLORS.mine : TEAM_COLORS.theirs;
+            const isTurn = game.status === 'playing' && !s.between && u === turnUid;
+            return (
+              <div key={u} className={`dom-seat${isTurn ? ' turn' : ''}`} style={{ ['--pc' as string]: col }}>
+                <span style={{ borderRadius: '50%', boxShadow: `0 0 0 2.5px ${col}`, display: 'inline-flex' }}>
+                  <Avatar member={memberById(u)} size={30} badge={false} />
+                </span>
+                <span className="grow" style={{ minWidth: 0 }}>
+                  <b className="ellipsis" style={{ display: 'block', fontSize: 12 }}>
+                    {first(u)}
+                    {s.teams && u !== me.uid && mine ? ' · partner' : ''}
+                  </b>
+                  <span className="row" style={{ gap: 4 }}>
+                    {u !== me.uid && <TileBacks n={s.hands[u]?.length ?? 0} />}
+                    <span style={{ fontSize: 10, color: isTurn ? col : 'var(--muted)', fontWeight: isTurn ? 700 : 500 }}>
+                      {s.left.includes(u) ? 'Left' : isTurn ? (u === me.uid ? 'your turn' : 'playing') : `${s.hands[u]?.length ?? 0} tiles`}
+                    </span>
+                  </span>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+        <div className="row" style={{ gap: 6, justifyContent: 'center', flexWrap: 'wrap' }}>
+          {sides.map((k) => (
+            <span key={k} className="score-chip" style={k === mySide ? { background: 'var(--teal-soft)', color: 'var(--teal-dark)' } : undefined}>
+              {sideLabel(k)} {s.scores[k]}
+            </span>
+          ))}
+          {!s.quick && <span className="small muted">first to {TARGET}</span>}
+        </div>
+
+        {hidden ? (
+          <div className="card small muted" style={{ textAlign: 'center' }}>
+            This is a private game: only the players can watch the table.
+          </div>
+        ) : s.between && s.lastRound ? (
+          <RoundPanel s={s} first={first} mySide={mySide} onNext={() => act(() => domNextRound(game.id, me.uid))} canNext={inGame && now - s.turnStartedAt > 4000} />
+        ) : (
+          <div className="board-wrap">
+            <DominoTable line={s.line} pile={s.pile.length} glowEnds={choosing != null ? fits(s, choosing) : undefined} onEnd={choosing != null ? playOn : undefined} />
+          </div>
+        )}
+
+        {game.status === 'finished' ? (
+          <DominoResult game={game} s={s} first={first} onShare={() => setSharing(true)} onRematch={() => act(async () => nav(`/games/${await rematch(game, me.uid)}`))} busy={busy} />
+        ) : (
+          inGame &&
+          !s.between &&
+          !s.left.includes(me.uid) && (
+            <div className={`hand-panel${myTurn ? ' mine' : ''}`}>
+              <DominoHand tiles={s.hands[me.uid] ?? []} playable={can} selected={choosing} onTap={tap} />
+              <div className="row" style={{ gap: 10, width: '100%' }}>
+                <span className="grow small" style={{ color: 'var(--ink-soft)' }}>
+                  <b>{myTurn ? 'Your turn. ' : ''}</b>
+                  {line}
+                </span>
+                {myTurn && can.length === 0 && (
+                  <button className="btn btn-clay" style={{ height: 40 }} disabled={busy} onClick={() => act(() => domDraw(game.id, me.uid))}>
+                    {s.pile.length ? 'Draw' : 'Pass'}
+                  </button>
+                )}
+                {s.pace === 'live' ? (
+                  <span className="turn-clock" style={{ color: left <= 5 ? 'var(--red)' : 'var(--clay)' }}>
+                    0:{String(left).padStart(2, '0')}
+                  </span>
+                ) : null}
+              </div>
+              <span className="small muted" style={{ alignSelf: 'flex-start' }}>
+                {handPips(s.hands[me.uid] ?? [])} dots in my hand
+              </span>
+            </div>
+          )
+        )}
+
+        <DomChat gameId={game.id} canTalk={inGame || s.watchers} />
+
+        {game.status === 'playing' && inGame && !s.left.includes(me.uid) && (
+          <button className="btn btn-ghost btn-block" onClick={async () => (await ask('Leave this game? The others keep playing if they can.', 'Leave')) && act(() => leaveGame(game.id, me.uid))}>
+            Leave game
+          </button>
+        )}
+      </div>
+      <Sheet open={choosing != null} onClose={() => setChoosing(null)} title="This tile fits both ends">
+        <div className="stack">
+          <span className="small muted">Tap a glowing end on the table, or pick here.</span>
+          {s.line.length > 0 && (
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn btn-lg grow" style={{ background: '#FBBF24', color: '#3D2A00' }} onClick={() => playOn('l')}>
+                On the {s.line[0].l} (start)
+              </button>
+              <button className="btn btn-soft btn-lg grow" onClick={() => playOn('r')}>
+                On the {s.line[s.line.length - 1].r} (end)
+              </button>
+            </div>
+          )}
+        </div>
+      </Sheet>
+      <ShareSheet
+        open={sharing}
+        onClose={() => setSharing(false)}
+        text={`Dominoes: ${game.winners.map((u) => memberById(u)?.preferredName ?? 'Player').join(' & ')} won (${Object.entries(s.scores)
+          .map(([k, v]) => `${s.teams ? s.order.filter((u) => sideOf(s, u) === k).map((u) => memberById(u)?.preferredName ?? 'Player').join(' + ') : memberById(k)?.preferredName ?? 'Player'} ${v}`)
+          .join(' · ')}) 🁫`}
+      />
+    </main>
+  );
+}
+
+function DomChat({ gameId, canTalk }: { gameId: string; canTalk: boolean }) {
+  return <ChatLine gameId={gameId} canTalk={canTalk} reactions={DOM_REACTIONS} />;
+}
+
+function RoundPanel({ s, first, mySide, onNext, canNext }: { s: DomState; first: (u: string) => string; mySide: string | null; onNext: () => void; canNext: boolean }) {
+  const r = s.lastRound!;
+  const won = mySide != null && r.winners.some((u) => sideOf(s, u) === mySide);
+  const losers = s.order.filter((u) => !r.winners.includes(u) && !s.left.includes(u));
+  const max = Math.max(TARGET, ...Object.values(s.scores));
+  return (
+    <div className="round-panel">
+      <span className="small" style={{ fontWeight: 700, letterSpacing: 1, color: 'var(--clay)' }}>
+        ROUND {s.round}
+      </span>
+      <b className="title-md" style={{ fontSize: 24 }}>
+        {r.out ? `${first(r.out)} went out!` : r.winners.length ? 'Blocked game' : 'Blocked: a tie'}
+      </b>
+      <span className="small muted" style={{ textAlign: 'center' }}>
+        {r.winners.length ? `${won ? 'Your side' : r.winners.map(first).join(' + ')} scores the dots left in the other hands.` : 'Same number of dots on both sides: nobody scores.'}
+      </span>
+      <div className="card stack" style={{ gap: 8, width: '100%', background: 'var(--sand-2)' }}>
+        {losers.map((u) => (
+          <div key={u} className="row" style={{ gap: 10 }}>
+            <span className="ellipsis" style={{ width: 64, fontSize: 13, fontWeight: 700 }}>
+              {first(u)}
+            </span>
+            <span className="grow" style={{ minWidth: 0, overflow: 'hidden' }}>
+              <SmallTiles ids={s.hands[u] ?? []} />
+            </span>
+            <b>{r.left[u] ?? 0}</b>
+          </div>
+        ))}
+        {r.winners.length > 0 && (
+          <div className="row" style={{ justifyContent: 'space-between', borderTop: '1px solid var(--line)', paddingTop: 8, fontWeight: 700 }}>
+            <span>{won ? 'Your side' : r.winners.map(first).join(' + ')}</span>
+            <span style={{ color: won ? 'var(--teal)' : 'var(--clay)' }}>+{r.points} points</span>
+          </div>
+        )}
+      </div>
+      {!s.quick && (
+        <div className="stack" style={{ gap: 8, width: '100%' }}>
+          {Object.entries(s.scores).map(([k, v]) => (
+            <div key={k} className="stack" style={{ gap: 4 }}>
+              <span className="row small" style={{ justifyContent: 'space-between', fontWeight: 700 }}>
+                <span>{s.teams ? s.order.filter((u) => sideOf(s, u) === k).map(first).join(' + ') : first(k)}</span>
+                <span>{v}</span>
+              </span>
+              <Bar pct={(v / max) * 100} color={k === mySide ? 'var(--teal)' : 'var(--clay)'} height={9} />
+            </div>
+          ))}
+        </div>
+      )}
+      <button className="btn btn-primary btn-block" disabled={!canNext} onClick={onNext}>
+        {canNext ? 'Next round' : 'Next round in a moment…'}
+      </button>
+    </div>
+  );
+}
+
+function DominoResult({ game, s, first, onShare, onRematch, busy }: { game: Game; s: DomState; first: (u: string) => string; onShare: () => void; onRematch: () => void; busy: boolean }) {
+  const me = useMe();
+  const { memberById } = useApp();
+  const won = game.winners.includes(me.uid);
+  const inGame = game.players.includes(me.uid);
+  const fact = (u: string) => {
+    const f = s.facts[u];
+    if (!f) return '';
+    const parts = [];
+    if (f.out) parts.push(`went out ${f.out === 1 ? 'once' : `${f.out} times`}`);
+    if (f.blocks) parts.push(`blocked ${f.blocks} time${f.blocks === 1 ? '' : 's'}`);
+    if (f.best) parts.push(`best round +${f.best}`);
+    return parts.join(' · ') || 'Played well';
+  };
+  return (
+    <div className="stack" style={{ gap: 10 }}>
+      <div className={`result-hero${won ? ' won' : ''}`}>
+        {won && (
+          <div className="confetti small" aria-hidden="true">
+            {Array.from({ length: 10 }, (_, i) => (
+              <span key={i} style={{ left: `${(i * 41) % 100}%`, animationDelay: `${(i % 5) * 0.3}s`, background: ['#D9443A', '#E0A81E', '#1E9E6A', '#2F6FD6'][i % 4] }} />
+            ))}
+          </div>
+        )}
+        <span className="row" style={{ gap: 0 }}>
+          {game.winners.map((u, i) => (
+            <span key={u} style={{ marginLeft: i ? -14 : 0, borderRadius: '50%', boxShadow: '0 0 0 3px #FBBF24', display: 'inline-flex' }}>
+              <Avatar member={memberById(u)} size={64} badge={false} />
+            </span>
+          ))}
+        </span>
+        <span className="result-title">{won ? (s.teams ? 'Your team won!' : 'You won!') : game.winners.length ? `${game.winners.map(first).join(' & ')} won` : 'Game over'}</span>
+        <span className="small muted">
+          {Object.entries(s.scores)
+            .map(([k, v]) => `${s.teams ? s.order.filter((u) => sideOf(s, u) === k).map(first).join(' + ') : first(k)} ${v}`)
+            .join(' · ')}{' '}
+          · {s.round} round{s.round === 1 ? '' : 's'}
+        </span>
+      </div>
+      <div className="stack" style={{ gap: 6 }}>
+        {s.order.map((u) => (
+          <div key={u} className={`rank-row${u === me.uid ? ' me' : ''}`}>
+            <Avatar member={memberById(u)} size={34} badge={false} />
+            <span className="grow" style={{ minWidth: 0 }}>
+              <b className="ellipsis" style={{ display: 'block' }}>
+                {first(u)}
+              </b>
+              <span className="small muted">{s.left.includes(u) ? 'Left the game' : fact(u)}</span>
+            </span>
+            {game.winners.includes(u) && <b style={{ color: 'var(--teal-dark)' }}>+3 pts</b>}
+          </div>
+        ))}
+      </div>
+      <WeekLine game={game} kind="dominoes" />
+      {inGame && (
+        <div className="row" style={{ gap: 8 }}>
+          <button className="btn btn-primary grow" onClick={onRematch} disabled={busy}>
+            Rematch
+          </button>
+          <button className="btn btn-ghost grow" onClick={onShare}>
+            Share in a group
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

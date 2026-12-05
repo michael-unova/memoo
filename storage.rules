@@ -74,6 +74,13 @@ service firebase.storage {
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Memoo o'clock photos: one moment a day, uploaded once the moment has happened.
+    match /clock/{date}/{uid}/{file} {
+      allow read: if isMember();
+      allow create: if isMember() && request.auth.uid == uid && isImage(10)
+        && firestore.exists(/databases/(default)/documents/clock/$(date));
+    }
+
     // Receipts of My balance: private to the owner.
     match /money/{uid}/{file} {
       allow read, delete: if request.auth != null && request.auth.uid == uid;

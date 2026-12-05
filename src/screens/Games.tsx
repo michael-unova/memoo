@@ -7,14 +7,17 @@ import { Icon } from '../components/Icon';
 import { Bubbles, ListSkeleton } from '../components/Loader';
 import { Segmented, Sheet, Toggle } from '../components/ui';
 import { CHAMP_GAMES } from '../data/champions';
-import { GAME_INFO, createGame, readFano, watchMyGames, watchOpenGames, watchRecentGames, type LudoOptions } from '../data/games';
+import { GAME_INFO, createGame, readFano, watchMyGames, watchOpenGames, watchRecentGames, type DominoOptions, type LudoOptions } from '../data/games';
 import { errorText } from '../data/util';
 import { current, readLudo } from '../lib/ludo';
+import { current as domCurrent, readDominoes } from '../lib/dominoes';
 import { shortTime } from '../lib/time';
 import { weekEndsIn } from '../lib/games';
 import { untilText } from '../lib/space';
 import type { Game, GameType } from '../data/types';
 import { NewFanoronaSheet } from './FanoronaLocal';
+import { NewSecretSheet, ThemeIcon } from './Secret';
+import { THEMES } from '../lib/secret';
 
 export function GameGlyph({ type, size = 30 }: { type: GameType; size?: number }) {
   const c = GAME_INFO[type].color;
@@ -43,6 +46,28 @@ export function GameGlyph({ type, size = 30 }: { type: GameType; size?: number }
         <circle cx="23" cy="24" r="5.5" fill="#0E7C66" />
         <circle cx="57" cy="42" r="5.5" fill="#0E7C66" />
         <circle cx="74" cy="42" r="5.5" fill="#0E7C66" />
+      </svg>
+    );
+  if (type === 'dominoes')
+    return (
+      <svg width={size * 1.3} height={size} viewBox="0 0 52 40" aria-hidden="true">
+        <g transform="rotate(-14 18 20)">
+          <rect x="6" y="4" width="16" height="32" rx="4" fill="#FFFDF9" stroke="#1B1F2A" strokeWidth="1.5" />
+          <line x1="8" y1="20" x2="20" y2="20" stroke="#1B1F2A" strokeWidth="1.2" />
+          <circle cx="14" cy="12" r="2" fill="#1B1F2A" />
+          <circle cx="10.5" cy="25" r="1.8" fill="#1B1F2A" />
+          <circle cx="17.5" cy="31" r="1.8" fill="#1B1F2A" />
+        </g>
+        <g transform="rotate(12 36 20)">
+          <rect x="28" y="4" width="16" height="32" rx="4" fill="#FFFDF9" stroke="#1B1F2A" strokeWidth="1.5" />
+          <line x1="30" y1="20" x2="42" y2="20" stroke="#1B1F2A" strokeWidth="1.2" />
+          <circle cx="32.5" cy="9" r="1.8" fill="#1B1F2A" />
+          <circle cx="39.5" cy="15" r="1.8" fill="#1B1F2A" />
+          <circle cx="32.5" cy="25" r="1.8" fill="#1B1F2A" />
+          <circle cx="39.5" cy="25" r="1.8" fill="#1B1F2A" />
+          <circle cx="32.5" cy="31" r="1.8" fill="#1B1F2A" />
+          <circle cx="39.5" cy="31" r="1.8" fill="#1B1F2A" />
+        </g>
       </svg>
     );
   if (type === 'chess')
@@ -78,6 +103,14 @@ function myGameLine(g: Game, me: string, name: (u: string) => string): { text: s
       return turn === me ? { text: 'Your turn', hot: true, action: 'Play' } : { text: `${name(turn)}'s turn`, hot: false, action: 'Open' };
     }
   }
+  if (g.type === 'dominoes') {
+    const s = readDominoes(g.state);
+    if (s) {
+      if (s.between) return { text: `Round ${s.round} finished`, hot: false, action: 'Open' };
+      const turn = domCurrent(s);
+      return turn === me ? { text: 'Your turn', hot: true, action: 'Play' } : { text: `${name(turn)}'s turn`, hot: false, action: 'Open' };
+    }
+  }
   if (g.type === 'fanorona') {
     const s = readFano(g.state);
     if (s) {
@@ -91,6 +124,7 @@ function myGameLine(g: Game, me: string, name: (u: string) => string): { text: s
 const TILES: { type: GameType; sub: string; bg: string; fg: string; isNew?: boolean }[] = [
   { type: 'ludo', sub: '2 to 4 players · teams', bg: 'var(--paper)', fg: 'var(--ink)', isNew: true },
   { type: 'fanorona', sub: "Madagascar's game", bg: '#E9D8B4', fg: '#3D2A10', isNew: true },
+  { type: 'dominoes', sub: '2 to 4 · teams', bg: '#0A5E4D', fg: '#F4F1EC', isNew: true },
   { type: 'chess', sub: '2 players', bg: '#1B1F2A', fg: '#F4F1EC' },
   { type: 'loto', sub: '2 or more', bg: '#3B2A55', fg: '#F4F1EC' },
   { type: 'morpion', sub: '2 players · 1 min', bg: '#FCE7F3', fg: '#831843' },
@@ -105,6 +139,8 @@ export function Games() {
   const [recent, setRecent] = useState<Game[]>([]);
   const [simple, setSimple] = useState<GameType | null>(null);
   const [ludo, setLudo] = useState(false);
+  const [dom, setDom] = useState(false);
+  const [secret, setSecret] = useState(false);
   const [fano, setFano] = useState(false);
   const [fanoMenu, setFanoMenu] = useState(false);
   const name = (u: string) => (u === me.uid ? 'You' : memberById(u)?.preferredName ?? 'someone');
@@ -120,6 +156,7 @@ export function Games() {
 
   const tapTile = (t: GameType) => {
     if (t === 'ludo') setLudo(true);
+    else if (t === 'dominoes') setDom(true);
     else if (t === 'fanorona') setFanoMenu(true);
     else setSimple(t);
   };
@@ -193,6 +230,15 @@ export function Games() {
           ))}
         </div>
 
+        <button className="secret-tile" onClick={() => setSecret(true)}>
+          <ThemeIcon t={THEMES.santa} size={44} />
+          <span className="grow" style={{ textAlign: 'left', minWidth: 0 }}>
+            <b style={{ display: 'block', fontSize: 16 }}>Secret friend</b>
+            <span className="small" style={{ opacity: 0.85 }}>Secret Santa, Women's Day, Kindness Week…</span>
+          </span>
+          <span className="pill-action hot">Start</span>
+        </button>
+
         <Link to="/games/champions" className="card champs-strip">
           <span className="grow stack" style={{ gap: 8, minWidth: 0 }}>
             <span className="small" style={{ fontWeight: 700, color: 'var(--muted)', letterSpacing: 0.4 }}>
@@ -260,6 +306,8 @@ export function Games() {
       </div>
 
       <NewLudoSheet open={ludo} onClose={() => setLudo(false)} />
+      <NewDominoesSheet open={dom} onClose={() => setDom(false)} />
+      <NewSecretSheet open={secret} onClose={() => setSecret(false)} />
       <NewFanoronaSheet open={fano} onClose={() => setFano(false)} />
       <Sheet open={fanoMenu} onClose={() => setFanoMenu(false)} title="Fanorona">
         <div className="list" style={{ background: 'var(--sand-2)' }}>
@@ -443,3 +491,85 @@ function SimpleGameSheet({ type, onClose }: { type: GameType | null; onClose: ()
   );
 }
 
+
+function NewDominoesSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const me = useMe();
+  const { toast } = useApp();
+  const nav = useNavigate();
+  const [players, setPlayers] = useState<'2' | '3' | '4' | 'teams'>('teams');
+  const [length, setLength] = useState<'quick' | 'classic'>('classic');
+  const [pace, setPace] = useState<'live' | 'async'>('live');
+  const [watchers, setWatchers] = useState(true);
+  const [invite, setInvite] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const seats = players === 'teams' ? 4 : Number(players);
+
+  useEffect(() => {
+    if (invite.length > seats - 1) setInvite(invite.slice(0, seats - 1));
+  }, [seats, invite]);
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      const opts: DominoOptions = { players: seats as 2 | 3 | 4, teams: players === 'teams', quick: length === 'quick', pace, watchers, partner: players === 'teams' ? (invite[0] ?? null) : null };
+      const id = await createGame(me.uid, 'dominoes', invite, opts);
+      onClose();
+      setInvite([]);
+      nav(`/games/${id}`);
+    } catch (e) {
+      toast(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Sheet open={open} onClose={() => !busy && onClose()} title="New dominoes game">
+      <div className="stack" style={{ gap: 12 }}>
+        <span className="field-label">PLAYERS</span>
+        <Segmented
+          label="Players"
+          value={players}
+          onChange={setPlayers}
+          options={[
+            { value: '2', label: '2' },
+            { value: '3', label: '3' },
+            { value: '4', label: '4' },
+            { value: 'teams', label: <span className="seg-2">2 vs 2<small>teams</small></span> },
+          ]}
+        />
+        <span className="field-label">LENGTH</span>
+        <Segmented
+          label="Length"
+          value={length}
+          onChange={setLength}
+          options={[
+            { value: 'quick', label: <span className="seg-2">Quick<small>1 round · ~6 min</small></span> },
+            { value: 'classic', label: <span className="seg-2">Classic<small>first to 100</small></span> },
+          ]}
+        />
+        <span className="field-label">HOW WE PLAY</span>
+        <Segmented
+          label="How we play"
+          value={pace}
+          onChange={setPace}
+          options={[
+            { value: 'live', label: <span className="seg-2">Live now<small>20 s per turn</small></span> },
+            { value: 'async', label: <span className="seg-2">Between calls<small>move when you can</small></span> },
+          ]}
+        />
+        <span className="field-label">
+          INVITE ({invite.length}/{seats - 1}){players === 'teams' ? ' · the first person you pick is your partner' : ''}
+        </span>
+        <PeoplePicker picked={invite} max={seats - 1} onChange={setInvite} />
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <span style={{ fontWeight: 600, fontSize: 14 }}>Colleagues can watch and chat</span>
+          <Toggle on={watchers} onChange={setWatchers} label="Colleagues can watch and chat" />
+        </div>
+        <button className="btn btn-primary btn-lg btn-block" disabled={busy} onClick={start}>
+          {busy ? <Bubbles size={30} a="#fff" b="#FDE7D3" /> : invite.length ? `Send ${invite.length} invite${invite.length > 1 ? 's' : ''}` : 'Open a game anyone can join'}
+        </button>
+      </div>
+    </Sheet>
+  );
+}

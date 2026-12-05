@@ -55,7 +55,7 @@ export function Champions() {
         <h1>Champions</h1>
       </header>
       <div className="pad stack" style={{ gap: 12 }}>
-        <Segmented label="Game" value={game} onChange={setGame} options={CHAMP_GAMES.map((g) => ({ value: g, label: CHAMP_TITLE[g].game }))} />
+        <Segmented label="Game" small value={game} onChange={setGame} options={CHAMP_GAMES.map((g) => ({ value: g, label: CHAMP_TITLE[g].game }))} />
         <div className="row small" style={{ justifyContent: 'space-between' }}>
           <b>
             This week · {label(week)} to {label(addDaysIso(week, 6))}
@@ -101,7 +101,7 @@ export function Champions() {
           <span className="grow">
             <b>The winner gets the {CHAMP_TITLE[game].title} badge</b>
             <span className="small" style={{ display: 'block', color: '#B9BDC8' }}>
-              Win = 3 pts{game === 'ludo' ? ', 2nd place = 1 pt (3 or 4 players)' : ', draw = 1 pt'}. The badge shows next to their name for all of next week.
+              Win = 3 pts{game === 'ludo' ? ', 2nd place = 1 pt (3 or 4 players)' : game === 'dominoes' ? ' for each winner (both partners in teams)' : ', draw = 1 pt'}. The badge shows next to their name for all of next week.
             </span>
           </span>
         </div>

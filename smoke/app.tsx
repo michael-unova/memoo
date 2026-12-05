@@ -14,6 +14,7 @@ import { boardToString, newFanorona, applyMove, legalMoves } from '../src/lib/fa
 import { weekKey } from '../src/lib/games';
 import { isoOf } from '../src/lib/money';
 import { addDaysIso } from '../src/lib/space';
+import { newDominoes, autoMove, current as domCurrent } from '../src/lib/dominoes';
 
 const base: Member = { uid: 'me', preferredName: 'Rovaniaina Michael', nickname: 'mike', handleLower: 'mike', photoURL: null, bio: '', role: 'admin', title: 'sup', team: 'Night Owls', statusReason: '', status: 'active', mood: null, createdAt: 0 };
 const mk = (uid: string, name: string, extra: Partial<Member> = {}): Member => ({ ...base, uid, preferredName: name, nickname: uid, handleLower: uid, role: 'member', title: 'agent', ...extra });
@@ -109,6 +110,52 @@ function seed() {
   [['fanja', 12, 4], ['me', 11, 3], ['toky', 7, 2], ['lova', 6, 2], ['nomena', 6, 2], ['hery', 4, 1], ['tiana', 3, 1]].forEach(([u, p, w]) => __seed(`weekly/${week}/players/${u}`, { ludo: p, ludoWins: w, fanorona: u === 'hery' ? 9 : 0, fanoronaWins: u === 'hery' ? 3 : 0 }));
   __seed('stats/fanja', { games: 41, wins: 24, played: { ludo: 30, chess: 11 }, champion: { ludo: 3, fanorona: 1 }, bestStreak: 5, streak: 2 });
   __seed('stats/me', { games: 12, wins: 6, played: { fanorona: 8, ludo: 4 }, champion: { fanorona: 2 }, bestStreak: 4, streak: 1 });
+  // Dominoes: 4 players in teams, a few tiles already on the table, my turn.
+  const dOrder = ['me', 'fanja', 'toky', 'hery'];
+  let d = newDominoes(dOrder, { teams: true, pace: 'live', quick: false, watchers: true }, now);
+  for (let i = 0; i < 7; i++) d = autoMove(d, domCurrent(d), now);
+  for (let i = 0; i < 8 && domCurrent(d) !== 'me' && !d.between; i++) d = autoMove(d, domCurrent(d), now);
+  d.turnStartedAt = now;
+  d.scores = { A: 42, B: 35 };
+  __seed('games/g5', { type: 'dominoes', title: 'Dominoes', status: 'playing', hostId: 'me', players: dOrder, invited: [], maxPlayers: 4, state: { setup: { teams: true, pace: 'live', quick: false, watchers: true, partner: 'toky' }, ...d }, winners: [], result: '', createdAt: ts(now), updatedAt: ts(now) });
+
+  // Secret friend
+  const Q = new URLSearchParams(location.search);
+  const base0 = { invited: [], groupName: 'Night Owls', error: '', reveal: [], createdAt: ts(now) };
+  __seed('secrets/s1', { ...base0, theme: 'santa', title: 'Night Owls Secret Santa', organiserId: 'fanja', members: ['fanja', 'toky', 'lova', 'hery'], mode: 'gift', budget: 10000, joinUntil: addDaysIso(today, 3), giftDay: addDaysIso(today, 12), status: 'open', createdAt: ts(now) });
+  __seed('secrets/s2', { ...base0, theme: 'women', title: "Women's Day surprise", organiserId: 'me', members: ['me', 'fanja', 'hery', 'toky', 'lova', 'nomena'], mode: 'gift', budget: 20000, joinUntil: addDaysIso(today, -2), giftDay: addDaysIso(today, 4), status: 'drawn', createdAt: ts(now - 1e6) });
+  __seed('secrets/s2/pairs/me', { to: 'fanja' });
+  __seed('secrets/s2/wishes/fanja', { likes: ['Chocolate', 'Mugs', 'Plants', 'Lip balm', 'Books by Malagasy authors'], avoid: 'No perfume please, I am allergic' });
+  __seed('secrets/s2/wishes/me', { likes: ['Coffee', 'Headphones'], avoid: '' });
+  __seed('secrets/s2/threads/fanja/messages/m1', { from: 'santa', text: 'Hi Fanja! Quick question: tea or coffee? ☕', createdAt: ts(now - 4e5) });
+  __seed('secrets/s2/threads/fanja/messages/m2', { from: 'friend', text: 'Tea all day! Who are you?? 👀', createdAt: ts(now - 3e5) });
+  __seed('secrets/s2/threads/fanja/messages/m3', { from: 'santa', text: "Ha, nice try. You'll see on gift day.", createdAt: ts(now - 2e5) });
+  __seed('secrets/s2/threads/me/messages/m1', { from: 'santa', text: 'Do you prefer something useful or something funny?', createdAt: ts(now - 5e5) });
+  __seed('secrets/s3', { ...base0, theme: 'kindness', title: 'Kindness Week', organiserId: 'me', members: ['me', 'fanja', 'hery', 'toky', 'lova', 'nomena', 'tiana'], mode: 'kind', budget: 0, joinUntil: addDaysIso(today, -5), giftDay: today, status: 'drawn', createdAt: ts(now - 2e6) });
+  __seed('secrets/s3/pairs/me', { to: 'tiana' });
+  __seed('secrets/s3/guesses/fanja', { guess: 'me' });
+  __seed('secrets/s3/guesses/hery', { guess: 'toky' });
+  __seed('secrets/s3/guesses/lova', { guess: 'nomena' });
+  const circle = ['me', 'hery', 'lova', 'fanja', 'toky', 'nomena', 'tiana', 'rado'];
+  __seed('secrets/s4', { ...base0, theme: 'santa', title: 'Christmas Secret Santa', organiserId: 'hery', members: circle, mode: 'gift', budget: 10000, joinUntil: addDaysIso(today, -10), giftDay: addDaysIso(today, -1), status: 'revealed', reveal: circle.map((u, i) => ({ from: u, to: circle[(i + 1) % circle.length] })), createdAt: ts(now - 3e6) });
+  __seed('secrets/s4/pairs/me', { to: 'hery' });
+  __seed('secrets/s4/guesses/me', { guess: 'rado' });
+  __seed('secrets/s4/guesses/fanja', { guess: 'lova' });
+
+  // Memoo o'clock
+  const pic = (a: string, b: string, t: string) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="600" height="800" fill="url(#g)"/><text x="300" y="420" font-size="64" text-anchor="middle" fill="white" font-family="sans-serif">${t}</text></svg>`)}`;
+  const img = (u: string) => ({ url: u, path: 'x', width: 600, height: 800 });
+  const mode = Q.get('clock') ?? 'live';
+  const at = mode === 'late' ? now - 25 * 60e3 : mode === 'soon' ? now + 3600e3 : now - 40e3;
+  __seed(`clock/${today}`, { at, sent: true });
+  const shots: [string, string, string, string, boolean][] = [['fanja', '#F59E0B', '#B45309', 'Coffee break', false], ['hery', '#0E7C66', '#134E4A', 'Queue 12', false], ['toky', '#6366F1', '#312E81', 'Headset on', true], ['lova', '#EC4899', '#9D174D', 'Lunch', false], ['nomena', '#0EA5E9', '#075985', 'Sunset', false]];
+  if (mode === 'posted') {
+    __seed(`clock/${today}/shots/me`, { uid: 'me', back: img(pic('#F0743E', '#9A3412', 'My desk')), front: img(pic('#FDE68A', '#F59E0B', ':)')), at: ts(now - 20e3), late: false, reactions: { fanja: '😂' } });
+    shots.forEach(([u, a, b, t, late], i) => __seed(`clock/${today}/shots/${u}`, { uid: u, back: img(pic(a, b, t)), front: i % 2 ? null : img(pic(b, a, ':D')), at: ts(now - 30e3 + i * 1000), late, reactions: i === 0 ? { me: '❤️', toky: '🔥', hery: '😂' } : {} }));
+  }
+  const days: Record<string, { url: string; late: boolean }> = {};
+  for (let i = 1; i < 18; i++) if (i % 5 !== 0) days[addDaysIso(today, -i)] = { url: pic(['#F59E0B', '#0E7C66', '#6366F1', '#EC4899'][i % 4], '#111', String(i)), late: i % 7 === 0 };
+  __seed('clockStats/me', { streak: 4, best: 9, total: Object.keys(days).length, onTime: Object.keys(days).length - 2, last: addDaysIso(today, -1), days });
 }
 seed();
 
@@ -154,6 +201,11 @@ const MoneyRecurring = L(() => import('../src/screens/MoneyScreens'), 'MoneyRecu
 const MoneyGoal = L(() => import('../src/screens/MoneyScreens'), 'MoneyGoal');
 const TripDetail = L(() => import('../src/screens/Trips'), 'TripDetail');
 const TripPaid = L(() => import('../src/screens/Trips'), 'TripPaid');
+const SecretScreen = L(() => import('../src/screens/Secret'), 'SecretScreen');
+const SecretChat = L(() => import('../src/screens/Secret'), 'SecretChat');
+const ClockToday = L(() => import('../src/screens/Clock'), 'ClockToday');
+const ClockCamera = L(() => import('../src/screens/Clock'), 'ClockCamera');
+const ClockAlbum = L(() => import('../src/screens/Clock'), 'ClockAlbum');
 
 const NAV = [/^\/$/, /^\/games$/, /^\/me$/, /^\/u\/[^/]+$/, /^\/space$/, /^\/games\/champions$/];
 function Shell() {
@@ -183,6 +235,11 @@ function Shell() {
           <Route path="/space/goal" element={<MoneyGoal />} />
           <Route path="/trips/:id" element={<TripDetail />} />
           <Route path="/trips/:id/paid" element={<TripPaid />} />
+          <Route path="/secret/:id" element={<SecretScreen />} />
+          <Route path="/secret/:id/chat/:mode" element={<SecretChat />} />
+          <Route path="/clock" element={<ClockToday />} />
+          <Route path="/clock/camera" element={<ClockCamera />} />
+          <Route path="/clock/album/:uid" element={<ClockAlbum />} />
           <Route path="*" element={<div>no route</div>} />
         </Routes>
       </Suspense>

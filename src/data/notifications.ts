@@ -2,7 +2,7 @@ import { collection, doc, limit, onSnapshot, orderBy, query, updateDoc, writeBat
 import { db } from '../firebase';
 import { ms, str } from './util';
 
-export type NoteType = 'post' | 'urgent' | 'mention' | 'reaction' | 'comment' | 'game' | 'album' | 'idea' | 'reminder' | 'note' | 'trip' | 'money' | 'champion';
+export type NoteType = 'post' | 'urgent' | 'mention' | 'reaction' | 'comment' | 'game' | 'album' | 'idea' | 'reminder' | 'note' | 'trip' | 'money' | 'champion' | 'secret' | 'clock';
 
 export interface Note {
   id: string;
@@ -15,7 +15,7 @@ export interface Note {
   createdAt: number | null;
 }
 
-const TYPES: NoteType[] = ['post', 'urgent', 'mention', 'reaction', 'comment', 'game', 'album', 'idea', 'reminder', 'note', 'trip', 'money', 'champion'];
+const TYPES: NoteType[] = ['post', 'urgent', 'mention', 'reaction', 'comment', 'game', 'album', 'idea', 'reminder', 'note', 'trip', 'money', 'champion', 'secret', 'clock'];
 
 export function watchNotifications(uid: string, cb: (list: Note[]) => void, onError?: (e: Error) => void): () => void {
   return onSnapshot(

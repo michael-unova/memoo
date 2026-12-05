@@ -4,7 +4,8 @@ import { useAsk } from '../components/Dialog';
 import { useApp, useMe } from '../AppContext';
 import { Avatar } from '../components/Avatar';
 import { Icon } from '../components/Icon';
-import { BackButton, Empty, Sheet } from '../components/ui';
+import { BackButton, Empty, Sheet, Toggle } from '../components/ui';
+import { getClockConfig, saveClockConfig, type ClockConfig } from '../data/clock';
 import { getInviteCode, setInviteCode, watchAllUsers } from '../data/users';
 import { adminAction, watchAdminLog, type AdminLogEntry } from '../data/admin';
 import { uploadSound } from '../data/sounds';
@@ -371,6 +372,38 @@ function History({ people }: { people: Member[] }) {
   );
 }
 
+function ClockSettings() {
+  const { toast } = useApp();
+  const [c, setC] = useState<ClockConfig | null>(null);
+  useEffect(() => {
+    getClockConfig()
+      .then(setC)
+      .catch(() => setC({ on: true, from: '11:00', to: '19:00' }));
+  }, []);
+  if (!c) return null;
+  const save = (next: ClockConfig) => {
+    setC(next);
+    saveClockConfig(next)
+      .then(() => toast("Memoo o'clock saved. It applies from tomorrow."))
+      .catch((e) => toast(errorText(e)));
+  };
+  return (
+    <div className="card stack">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <strong>Memoo o'clock</strong>
+        <Toggle label="Memoo o'clock" on={c.on} onChange={(on) => save({ ...c, on })} />
+      </div>
+      <span className="hint">Once a day, at a random moment between these hours (Madagascar time), everyone gets 2 minutes to post a photo.</span>
+      {c.on && (
+        <div className="row">
+          <input type="time" className="input grow" aria-label="From" value={c.from} onChange={(e) => setC({ ...c, from: e.target.value })} onBlur={() => c.from < c.to ? save(c) : toast('The start must be before the end')} />
+          <input type="time" className="input grow" aria-label="To" value={c.to} onChange={(e) => setC({ ...c, to: e.target.value })} onBlur={() => c.from < c.to ? save(c) : toast('The start must be before the end')} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Settings() {
   const me = useMe();
   const { toast } = useApp();
@@ -413,6 +446,8 @@ function Settings() {
             <span className="hint">New colleagues need this code to join. Change it if it leaks; people already in stay in.</span>
           </div>
         </div>
+
+        <ClockSettings />
 
         <div className="card stack">
           <strong>Free music library</strong>

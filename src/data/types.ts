@@ -109,7 +109,7 @@ export interface Idea {
   createdAt: number | null;
 }
 
-export type GameType = 'chess' | 'loto' | 'morpion' | 'ludo' | 'fanorona';
+export type GameType = 'chess' | 'loto' | 'morpion' | 'ludo' | 'fanorona' | 'dominoes';
 export type GameStatus = 'waiting' | 'playing' | 'finished';
 
 export interface Game {
