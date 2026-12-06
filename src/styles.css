@@ -154,7 +154,7 @@ img { display: block; max-width: 100%; }
 .badge-dot { width: 10px; height: 10px; border-radius: 5px; background: var(--clay); flex-shrink: 0; }
 
 /* Chat */
-.chat { display: flex; flex-direction: column; height: 100dvh; max-height: 100dvh; }
+.chat { display: flex; flex-direction: column; height: 100dvh; max-height: 100dvh; width: 100%; min-width: 0; }
 .chat-scroll { flex: 1; overflow-y: auto; padding: 12px 12px 8px; display: flex; flex-direction: column; gap: 4px; overscroll-behavior: contain; }
 .day-sep { align-self: center; font-size: 11px; color: var(--muted); background: rgba(255, 253, 249, 0.75); padding: 5px 10px; border-radius: 10px; margin: 10px 0 6px; }
 .system-msg { align-self: center; font-size: 12px; color: var(--muted); text-align: center; padding: 4px 12px; }
@@ -817,3 +817,37 @@ img { display: block; max-width: 100%; }
 @media (prefers-reduced-motion: reduce) { .vs-timer i, .vs-spin { animation-duration: 3s; } }
 .story span.story-ring { overflow: visible; max-width: none; }
 .story span.story-play { overflow: visible; max-width: none; font-size: 0; }
+
+/* ---------- Reactions: hold and slide ---------- */
+.reaction-row .reaction-choice { flex: 1 1 0; width: auto; min-width: 0; }
+.reaction-row .reaction-choice .emoji { font-size: 24px; }
+.reaction-row .reaction-choice .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9.5px; }
+.rx-bar { position: fixed; z-index: 300; display: flex; align-items: center; gap: 1px; padding: 6px; box-sizing: border-box; background: var(--paper); border-radius: 26px; box-shadow: 0 10px 30px rgba(27, 31, 42, 0.28), 0 0 0 1px rgba(27, 31, 42, 0.05); animation: rxin 0.18s cubic-bezier(0.2, 1.4, 0.4, 1) both; transform-origin: 50% 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+.rx-bar.below { transform-origin: 50% 0; }
+@keyframes rxin { from { transform: scale(0.6) translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+.rx-item { position: relative; flex: none; padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; border-radius: 50%; animation: rxitem 0.28s cubic-bezier(0.2, 1.5, 0.4, 1) both; -webkit-tap-highlight-color: transparent; }
+@keyframes rxitem { from { transform: translateY(14px) scale(0.4); opacity: 0; } to { transform: none; opacity: 1; } }
+.rx-emoji { font-size: 27px; line-height: 1; display: block; transition: transform 0.14s cubic-bezier(0.2, 1.4, 0.4, 1); transform-origin: 50% 85%; }
+.rx-more { width: 30px; height: 30px; border-radius: 15px; background: var(--sand-2); color: var(--ink-soft); font-size: 22px; font-weight: 700; line-height: 30px; text-align: center; display: inline-block; transition: transform 0.14s; }
+.rx-more.small { width: 26px; height: 26px; line-height: 26px; font-size: 18px; }
+.rx-bar.hovering .rx-item:not(.on) .rx-emoji, .rx-bar.hovering .rx-item:not(.on) .rx-more { transform: scale(0.86); }
+.rx-item.near .rx-emoji { transform: scale(1.02) translateY(-2px) !important; }
+.rx-item.on .rx-emoji, .rx-item.on .rx-more { transform: scale(1.75) translateY(-14px); }
+.rx-bar.below .rx-item.on .rx-emoji, .rx-bar.below .rx-item.on .rx-more { transform: scale(1.75) translateY(10px); }
+.rx-item.mine::after { content: ''; position: absolute; bottom: -3px; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--teal); }
+.rx-name { position: absolute; bottom: calc(100% + 30px); left: 50%; transform: translateX(-50%); background: rgba(27, 31, 42, 0.88); color: #fff; font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 12px; white-space: nowrap; pointer-events: none; }
+.rx-bar.below .rx-name { bottom: auto; top: calc(100% + 26px); }
+.rx-pop { animation: rxpop 0.42s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes rxpop { 0% { transform: scale(0.4) rotate(-12deg); } 60% { transform: scale(1.35) rotate(6deg); } 100% { transform: none; } }
+.heart-burst { position: absolute; left: 50%; top: 50%; font-size: 92px; line-height: 1; pointer-events: none; transform: translate(-50%, -50%); animation: burst 0.9s ease-out forwards; filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.35)); z-index: 2; }
+@keyframes burst { 0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0; } 20% { transform: translate(-50%, -50%) scale(1.25); opacity: 1; } 35% { transform: translate(-50%, -50%) scale(0.95); } 70% { transform: translate(-50%, -50%) scale(1); opacity: 1; } 100% { transform: translate(-50%, -80%) scale(1.1); opacity: 0; } }
+.rx-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.rx-tabs::-webkit-scrollbar { display: none; }
+.rx-tabs button { flex: none; height: 36px; padding: 0 12px; border-radius: 18px; border: 0; background: var(--sand-2); color: var(--ink); font-weight: 700; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+.rx-tabs button.on { background: var(--ink); color: #fff; }
+.rx-corner { position: absolute; right: -4px; bottom: -4px; width: 22px; height: 22px; border-radius: 11px; background: var(--paper); display: flex; align-items: center; justify-content: center; font-size: 13px; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 2px; }
+.emoji-grid button { height: 44px; border: 0; background: none; border-radius: 12px; font-size: 27px; line-height: 1; padding: 0; }
+.emoji-grid button:active { background: var(--sand-2); transform: scale(1.15); }
+@media (prefers-reduced-motion: reduce) { .rx-bar, .rx-item, .rx-pop, .heart-burst { animation-duration: 0.01s; } .rx-emoji { transition: none; } }
+.shot-react.on { background: var(--clay-soft); }

@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { Icon } from './Icon';
 import { Sheet } from './ui';
-import { REACTIONS, REACTION_EMOJI, REACTION_LABEL, type ReactionKind } from '../lib/catalog';
+import { reactionEmoji, reactionLabel, type ReactionKind } from '../lib/catalog';
+import { ReactionTapRow } from './ReactionBar';
 import type { Message, MessageQuote } from '../data/types';
 
 const SWIPE_REPLY = 56;
@@ -11,9 +12,15 @@ const HOLD_MS = 420;
  * A message row you can swipe left or right to reply, or press and hold for reactions and actions.
  * Vertical scrolling stays native (touch-action: pan-y).
  */
-export function SwipeRow({ mine, onReply, onHold, children }: { mine: boolean; onReply: () => void; onHold: () => void; children: ReactNode }) {
+export interface HoldInfo {
+  el: Element;
+  x: number;
+  y: number;
+}
+
+export function SwipeRow({ mine, onReply, onHold, children }: { mine: boolean; onReply: () => void; onHold: (info?: HoldInfo) => void; children: ReactNode }) {
   const [dx, setDx] = useState(0);
-  const start = useRef<{ x: number; y: number; id: number } | null>(null);
+  const start = useRef<{ x: number; y: number; id: number; el: Element } | null>(null);
   const horizontal = useRef<boolean | null>(null);
   const hold = useRef<number | null>(null);
   const held = useRef(false);
@@ -35,14 +42,15 @@ export function SwipeRow({ mine, onReply, onHold, children }: { mine: boolean; o
       style={{ touchAction: 'pan-y' }}
       onPointerDown={(e) => {
         if (e.pointerType === 'mouse' && e.button !== 0) return;
-        start.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+        const bubble = (e.target as Element).closest('.bubble, .msg-media, img') ?? e.currentTarget;
+        start.current = { x: e.clientX, y: e.clientY, id: e.pointerId, el: bubble };
         horizontal.current = null;
         held.current = false;
         clearHold();
         hold.current = window.setTimeout(() => {
+          const s = start.current;
           held.current = true;
-          navigator.vibrate?.(15);
-          onHold();
+          onHold(s ? { el: s.el, x: s.x, y: s.y } : undefined);
           reset();
         }, HOLD_MS);
       }}
@@ -119,33 +127,25 @@ export function ReactionChips({ reactions, me, onToggle, names }: { reactions: R
   if (counts.size === 0) return null;
   return (
     <div className="reaction-chips">
-      {REACTIONS.filter((k) => counts.has(k)).map((k) => {
-        const who = counts.get(k)!;
-        const on = who.includes(me);
-        const label = `${REACTION_LABEL[k]}: ${names ? who.map(names).join(', ') : who.length}`;
-        return (
-          <button key={k} type="button" className={`reaction-chip${on ? ' on' : ''}`} onClick={() => onToggle(k)} aria-pressed={on} aria-label={label} title={label}>
-            <span>{REACTION_EMOJI[k]}</span>
-            {who.length > 1 && <span className="n">{who.length}</span>}
-          </button>
-        );
-      })}
+      {[...counts.entries()]
+        .sort((a, b) => b[1].length - a[1].length)
+        .map(([k, who]) => {
+          const on = who.includes(me);
+          const label = `${reactionLabel(k)}: ${names ? who.map(names).join(', ') : who.length}`;
+          return (
+            <button key={k} type="button" className={`reaction-chip${on ? ' on' : ''}`} onClick={() => onToggle(k)} aria-pressed={on} aria-label={label} title={label}>
+              <span>{reactionEmoji(k)}</span>
+              {who.length > 1 && <span className="n">{who.length}</span>}
+            </button>
+          );
+        })}
     </div>
   );
 }
 
-/** Row of the six reactions with their names, used in action sheets and on stories. */
+/** The 8 reactions and "+", used in the message menu. */
 export function ReactionRow({ mine, onPick, dark }: { mine: ReactionKind | null; onPick: (k: ReactionKind) => void; dark?: boolean }) {
-  return (
-    <div className={`reaction-row${dark ? ' dark' : ''}`} role="group" aria-label="React">
-      {REACTIONS.map((k) => (
-        <button key={k} type="button" className={`reaction-choice${mine === k ? ' on' : ''}`} onClick={() => onPick(k)} aria-pressed={mine === k}>
-          <span className="emoji">{REACTION_EMOJI[k]}</span>
-          <span className="name">{REACTION_LABEL[k]}</span>
-        </button>
-      ))}
-    </div>
-  );
+  return <ReactionTapRow mine={mine} onPick={onPick} dark={dark} />;
 }
 
 interface ActionsProps {

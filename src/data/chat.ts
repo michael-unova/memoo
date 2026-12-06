@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore';
 import { deleteObject, ref } from 'firebase/storage';
 import { db, storage } from '../firebase';
-import { REACTIONS, REACTION_EMOJI, type ReactionKind } from '../lib/catalog';
+import { isReaction, reactionEmoji, toReactionMap, type ReactionKind } from '../lib/catalog';
 import { dmId } from '../lib/ids';
 import { prepareImage, randomName } from '../lib/media';
 import type { VoiceResult } from '../lib/voice';
@@ -164,13 +164,7 @@ export async function renameGroup(id: string, me: string, name: string): Promise
   await batch.commit();
 }
 
-function toReactions(v: unknown): Record<string, ReactionKind> {
-  const out: Record<string, ReactionKind> = {};
-  if (v && typeof v === 'object') {
-    for (const [uid, k] of Object.entries(v as Record<string, unknown>)) if ((REACTIONS as readonly string[]).includes(String(k))) out[uid] = k as ReactionKind;
-  }
-  return out;
-}
+const toReactions = (v: unknown): Record<string, ReactionKind> => toReactionMap(v);
 export { toReactions };
 
 function toQuote(v: unknown): MessageQuote | null {
@@ -186,7 +180,7 @@ function toStoryRef(v: unknown): StoryRef | null {
   const x = v as Record<string, unknown>;
   if (typeof x.storyId !== 'string') return null;
   const r = String(x.reaction ?? '');
-  return { storyId: x.storyId, authorId: str(x.authorId), url: str(x.url), reaction: (REACTIONS as readonly string[]).includes(r) ? (r as ReactionKind) : null };
+  return { storyId: x.storyId, authorId: str(x.authorId), url: str(x.url), reaction: isReaction(r) ? r : null };
 }
 
 function toMessage(id: string, d: DocumentData, pending: boolean): Message {
@@ -223,7 +217,7 @@ export function watchMessages(id: string, max: number, cb: (list: Message[], has
 }
 
 function preview(kind: MessageKind, text: string, story?: StoryRef | null): string {
-  if (story?.reaction) return `Reacted ${REACTION_EMOJI[story.reaction]} to your story`;
+  if (story?.reaction) return `Reacted ${reactionEmoji(story.reaction)} to your story`;
   if (story) return `Replied to your story: ${text}`;
   if (kind === 'image') return text ? `Photo: ${text}` : 'Photo';
   if (kind === 'voice') return 'Voice note';

@@ -125,6 +125,7 @@ function snapDoc(path: string) {
     exists: () => data !== undefined,
     data: () => (data ? structuredCloneTs(data) : undefined),
     get: (f: string) => (data ? getPath(data, f) : undefined),
+    metadata: { hasPendingWrites: false, fromCache: false },
   };
 }
 function structuredCloneTs(d: DocumentData) {
@@ -159,7 +160,9 @@ function runQuery(q: Q) {
   return { docs, empty: docs.length === 0, size: docs.length, forEach: (fn: (d: any) => void) => docs.forEach(fn) };
 }
 
-export function onSnapshot(target: any, next: (s: any) => void, _err?: (e: Error) => void) {
+export function onSnapshot(target: any, a: any, b?: any, c?: any) {
+  const next: (s: any) => void = typeof a === 'function' ? a : b;
+  void c;
   const fire = () => {
     if (target.type === 'doc') {
       const s = snapDoc(target.path);

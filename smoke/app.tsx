@@ -142,6 +142,18 @@ function seed() {
   __seed('secrets/s4/guesses/me', { guess: 'rado' });
   __seed('secrets/s4/guesses/fanja', { guess: 'lova' });
 
+  // A post with reactions, and a group chat
+  __seed('posts/p1', { authorId: 'fanja', type: 'general', text: 'Team lunch on Friday? 🍜', images: [{ url: '/smoke/media/test.jpg', path: 'p', width: 720, height: 1280 }], voice: null, music: null, musicLink: '', eventDate: '', createdAt: ts(now - 9e5), seenCount: 5, seenPreview: ['hery', 'toky'], reactionCounts: { haha: 2, love: 1, x1f973: 1 }, commentCount: 1 });
+  __seed('posts/p1/reactions/hery', { kind: 'haha', at: ts(now - 5e5) });
+  __seed('posts/p1/reactions/toky', { kind: 'haha', at: ts(now - 4e5) });
+  __seed('posts/p1/reactions/lova', { kind: 'love', at: ts(now - 3e5) });
+  __seed('posts/p1/reactions/nomena', { kind: 'x1f973', at: ts(now - 2e5) });
+  __seed('posts/p1/comments/c1', { authorId: 'hery', text: 'Count me in!', createdAt: ts(now - 4e5), reactions: { toky: 'fire' } });
+  __seed('conversations/g_team', { type: 'group', members: ['me', 'fanja', 'hery', 'toky', 'lova', 'nomena', 'tiana', 'rado'], admins: ['me'], name: 'Night Owls', photoURL: null, createdBy: 'me', lastMessage: null, updatedAt: ts(now), reads: {}, delivered: {}, cleared: {}, unread: {} });
+  __seed('conversations/g_team/messages/m1', { senderId: 'hery', kind: 'text', text: 'Who is on break at 3?', createdAt: ts(now - 3e5), reactions: { toky: 'haha' } });
+  __seed('conversations/g_team/messages/m2', { senderId: 'fanja', kind: 'text', text: 'Me! Bubble tea run 🧋', createdAt: ts(now - 2e5), reactions: {} });
+  __seed('conversations/g_team/messages/m3', { senderId: 'toky', kind: 'text', text: 'Bring me one please 🙏', createdAt: ts(now - 1e5), reactions: {} });
+
   // Stories: a video from Fanja, a photo from Hery
   const vimg = { url: '/smoke/media/test.jpg', path: 'x', width: 720, height: 1280 };
   __seed('stories/st1', { authorId: 'fanja', image: vimg, video: { url: '/smoke/media/test.webm', path: 'v', start: 2, end: 12, width: 720, height: 1280, size: 3600000 }, caption: 'Happy birthday Toky!! 🎂', music: null, createdAt: ts(now - 7e5), expiresAt: now + 8e7, viewCount: 4 });
@@ -206,6 +218,8 @@ const MoneyRecurring = L(() => import('../src/screens/MoneyScreens'), 'MoneyRecu
 const MoneyGoal = L(() => import('../src/screens/MoneyScreens'), 'MoneyGoal');
 const TripDetail = L(() => import('../src/screens/Trips'), 'TripDetail');
 const TripPaid = L(() => import('../src/screens/Trips'), 'TripPaid');
+const PostDetail = L(() => import('../src/screens/PostDetail'), 'PostDetail');
+const ChatRoom = L(() => import('../src/screens/ChatRoom'), 'ChatRoom');
 const StoryViewer = L(() => import('../src/screens/StoryViewer'), 'StoryViewer');
 const SecretScreen = L(() => import('../src/screens/Secret'), 'SecretScreen');
 const SecretChat = L(() => import('../src/screens/Secret'), 'SecretChat');
@@ -241,6 +255,8 @@ function Shell() {
           <Route path="/space/goal" element={<MoneyGoal />} />
           <Route path="/trips/:id" element={<TripDetail />} />
           <Route path="/trips/:id/paid" element={<TripPaid />} />
+          <Route path="/post/:id" element={<PostDetail />} />
+          <Route path="/chats/:id" element={<ChatRoom />} />
           <Route path="/stories/:uid" element={<StoryViewer />} />
           <Route path="/secret/:id" element={<SecretScreen />} />
           <Route path="/secret/:id/chat/:mode" element={<SecretChat />} />

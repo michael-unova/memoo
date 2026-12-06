@@ -16,7 +16,8 @@ setGlobalOptions({ region: 'europe-west1', maxInstances: 3, cpu: 'gcf_gen1', mem
 initializeApp();
 export const db = getFirestore();
 
-const REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'thanks'];
+/** Named reactions, or "x" + hex code points for any other emoji (same pattern as the rules). */
+const REACTION_RX = /^(like|love|haha|wow|sad|thanks|fire|party|strong|x[0-9a-f]{2,6}(_[0-9a-f]{2,6}){0,9})$/;
 const TYPE_LABEL: Record<string, string> = { info: 'Info', event: 'Event', dresscode: 'Dress code', urgent: 'URGENT' };
 
 interface PushMessage {
@@ -113,7 +114,16 @@ async function mentioned(text: string): Promise<string[]> {
   return snaps.map((s) => s.get('uid')).filter((u): u is string => typeof u === 'string');
 }
 
-const EMOJI: Record<string, string> = { like: '\u{1F44D}', love: '❤️', haha: '\u{1F602}', wow: '\u{1F62E}', sad: '\u{1F622}', thanks: '\u{1F64F}' };
+const NAMED_EMOJI: Record<string, string> = { like: '\u{1F44D}', love: '❤️', haha: '\u{1F602}', wow: '\u{1F62E}', sad: '\u{1F622}', thanks: '\u{1F64F}', fire: '\u{1F525}', party: '\u{1F389}', strong: '\u{1F4AA}' };
+function emojiOf(k: string): string {
+  if (NAMED_EMOJI[k]) return NAMED_EMOJI[k];
+  if (!REACTION_RX.test(k) || !k.startsWith('x')) return '';
+  try {
+    return String.fromCodePoint(...k.slice(1).split('_').map((h) => parseInt(h, 16)));
+  } catch {
+    return '';
+  }
+}
 
 export async function nameOf(uid: string): Promise<string> {
   const snap = await db.collection('users').doc(uid).get();
@@ -138,7 +148,7 @@ export const onMessageCreated = onDocumentCreated('conversations/{cid}/messages/
   const senderName = await nameOf(sender);
   const story = msg.story as { reaction?: string | null } | undefined;
   const body = story?.reaction
-    ? `Reacted ${EMOJI[story.reaction] ?? ''} to your story`
+    ? `Reacted ${emojiOf(story.reaction)} to your story`
     : story
       ? `Replied to your story: ${clip(String(msg.text ?? ''))}`
       : msg.kind === 'image'
@@ -208,8 +218,8 @@ export const onReactionWritten = onDocumentWritten('posts/{postId}/reactions/{ui
   const after = event.data?.after.exists ? String(event.data.after.get('kind')) : null;
   if (before === after) return;
   const update: Record<string, unknown> = {};
-  if (before && REACTIONS.includes(before)) update[`reactionCounts.${before}`] = FieldValue.increment(-1);
-  if (after && REACTIONS.includes(after)) update[`reactionCounts.${after}`] = FieldValue.increment(1);
+  if (before && REACTION_RX.test(before)) update[`reactionCounts.${before}`] = FieldValue.increment(-1);
+  if (after && REACTION_RX.test(after)) update[`reactionCounts.${after}`] = FieldValue.increment(1);
   if (Object.keys(update).length === 0) return;
   const ref = db.collection('posts').doc(event.params.postId);
   try {
@@ -228,7 +238,7 @@ export const onReactionWritten = onDocumentWritten('posts/{postId}/reactions/{ui
   const image = Array.isArray(post.get('images')) && post.get('images')[0]?.url ? String(post.get('images')[0].url) : null;
   await notify(
     [author],
-    { type: 'reaction', actorId: event.params.uid, text: `${name}${total > 1 ? ` and ${total - 1} other${total > 2 ? 's' : ''}` : ''} reacted ${EMOJI[after] ?? ''} to your post`, link: `/post/${event.params.postId}`, image },
+    { type: 'reaction', actorId: event.params.uid, text: `${name}${total > 1 ? ` and ${total - 1} other${total > 2 ? 's' : ''}` : ''} reacted ${emojiOf(after)} to your post`, link: `/post/${event.params.postId}`, image },
     `reaction_${event.params.postId}`,
   );
 });

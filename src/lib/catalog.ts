@@ -62,29 +62,95 @@ export const EVENT_KINDS: Record<EventKind, { label: string; bg: string; fg: str
 
 export const EVENT_KIND_ORDER: EventKind[] = ['shift', 'off', 'leave', 'event', 'personal'];
 
-export const REACTIONS = ['like', 'love', 'haha', 'wow', 'sad', 'thanks'] as const;
-export type ReactionKind = (typeof REACTIONS)[number];
-export const REACTION_LABEL: Record<ReactionKind, string> = {
+/**
+ * Reactions. The 8 in the bar have a name; any other emoji is stored as "x" + its code points
+ * in hex (for example "x1f973" for 🥳), so keys stay safe in Firestore field paths and rules.
+ */
+export const QUICK_REACTIONS = ['like', 'love', 'haha', 'wow', 'thanks', 'fire', 'party', 'strong'] as const;
+/** Every named reaction, including ones no longer in the bar (old posts keep them). */
+export const REACTIONS = [...QUICK_REACTIONS, 'sad'] as const;
+export type NamedReaction = (typeof REACTIONS)[number];
+/** A named reaction or an "x…" emoji key. */
+export type ReactionKind = string;
+
+export const REACTION_LABEL: Record<NamedReaction, string> = {
   like: 'Like',
   love: 'Love',
   haha: 'Haha',
   wow: 'Wow',
-  sad: 'Sad',
   thanks: 'Thanks',
+  fire: 'Fire',
+  party: 'Congrats',
+  strong: 'Courage',
+  sad: 'Sad',
 };
-export const REACTION_EMOJI: Record<ReactionKind, string> = {
+export const REACTION_EMOJI: Record<NamedReaction, string> = {
   like: '\u{1F44D}',
-  love: '\u2764\uFE0F',
+  love: '❤️',
   haha: '\u{1F602}',
   wow: '\u{1F62E}',
-  sad: '\u{1F622}',
   thanks: '\u{1F64F}',
+  fire: '\u{1F525}',
+  party: '\u{1F389}',
+  strong: '\u{1F4AA}',
+  sad: '\u{1F622}',
 };
+
+const NAMED = new Set<string>(REACTIONS);
+const CUSTOM = /^x[0-9a-f]{2,6}(_[0-9a-f]{2,6}){0,9}$/;
+/** Same pattern as firestore.rules. */
+export const REACTION_PATTERN = new RegExp(`^(${REACTIONS.join('|')}|x[0-9a-f]{2,6}(_[0-9a-f]{2,6}){0,9})$`);
+
+export function isReaction(k: unknown): k is ReactionKind {
+  return typeof k === 'string' && (NAMED.has(k) || CUSTOM.test(k));
+}
+
+export function reactionEmoji(k: ReactionKind): string {
+  if (NAMED.has(k)) return REACTION_EMOJI[k as NamedReaction];
+  if (!CUSTOM.test(k)) return '';
+  try {
+    return String.fromCodePoint(...k.slice(1).split('_').map((h) => parseInt(h, 16)));
+  } catch {
+    return '';
+  }
+}
+
+export function reactionLabel(k: ReactionKind): string {
+  return NAMED.has(k) ? REACTION_LABEL[k as NamedReaction] : reactionEmoji(k);
+}
+
+/** The word shown next to the emoji on a button: empty for any-emoji reactions (the emoji says it all). */
+export function reactionWord(k: ReactionKind): string {
+  return NAMED.has(k) ? REACTION_LABEL[k as NamedReaction] : '';
+}
+
+/** The key for an emoji: its name when it is one of ours, otherwise "x" + code points. */
+export function reactionKey(emoji: string): ReactionKey {
+  const e = emoji.trim();
+  const strip = (s: string) => s.replace(/️/g, '');
+  for (const k of REACTIONS) if (strip(REACTION_EMOJI[k]) === strip(e)) return k;
+  return `x${[...e].map((c) => c.codePointAt(0)!.toString(16)).join('_')}`;
+}
+type ReactionKey = ReactionKind;
+
+/** Keeps only valid reactions from a uid → reaction map; old emoji values (Memoo o'clock) are converted. */
+export function toReactionMap(v: unknown): Record<string, ReactionKind> {
+  const out: Record<string, ReactionKind> = {};
+  if (!v || typeof v !== 'object') return out;
+  for (const [uid, raw] of Object.entries(v as Record<string, unknown>)) {
+    if (isReaction(raw)) out[uid] = raw;
+    else if (typeof raw === 'string' && raw.length <= 16 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(raw)) {
+      const k = reactionKey(raw);
+      if (isReaction(k)) out[uid] = k;
+    }
+  }
+  return out;
+}
 
 /** The most used reactions first, for the little summary under a post. */
 export function topReactions(counts: Partial<Record<ReactionKind, number>>, max = 3): ReactionKind[] {
   return (Object.entries(counts) as [ReactionKind, number][])
-    .filter(([, n]) => n > 0)
+    .filter(([k, n]) => n > 0 && isReaction(k))
     .sort((a, b) => b[1] - a[1])
     .slice(0, max)
     .map(([k]) => k);

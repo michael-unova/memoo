@@ -257,7 +257,7 @@ service cloud.firestore {
         allow read: if isMember();
         allow create, update: if isMember() && me() == uid
           && request.resource.data.keys().hasOnly(['kind', 'at'])
-          && request.resource.data.kind in ['like', 'love', 'haha', 'wow', 'sad', 'thanks']
+          && request.resource.data.kind is string && request.resource.data.kind.matches('^(like|love|haha|wow|sad|thanks|fire|party|strong|x[0-9a-f]{2,6}(_[0-9a-f]{2,6}){0,9})$')
           && request.resource.data.at == request.time;
         allow delete: if isMember() && me() == uid;
       }
@@ -275,7 +275,7 @@ service cloud.firestore {
         allow update: if isMember()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
           && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([me()])
-          && (!(me() in request.resource.data.reactions) || request.resource.data.reactions[me()] in ['like', 'love', 'haha', 'wow', 'sad', 'thanks']);
+          && (!(me() in request.resource.data.reactions) || (request.resource.data.reactions[me()] is string && request.resource.data.reactions[me()].matches('^(like|love|haha|wow|sad|thanks|fire|party|strong|x[0-9a-f]{2,6}(_[0-9a-f]{2,6}){0,9})$')));
       }
     }
 
@@ -734,7 +734,7 @@ service cloud.firestore {
           (msgChanged().hasOnly(['reactions'])
             && resource.data.get('deleted', false) == false
             && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([me()])
-            && (!(me() in request.resource.data.reactions) || request.resource.data.reactions[me()] in ['like', 'love', 'haha', 'wow', 'sad', 'thanks']))
+            && (!(me() in request.resource.data.reactions) || (request.resource.data.reactions[me()] is string && request.resource.data.reactions[me()].matches('^(like|love|haha|wow|sad|thanks|fire|party|strong|x[0-9a-f]{2,6}(_[0-9a-f]{2,6}){0,9})$'))))
           // Delete for me: add myself to hiddenFor.
           || (msgChanged().hasOnly(['hiddenFor'])
             && request.resource.data.hiddenFor.toSet().difference(resource.data.get('hiddenFor', []).toSet()) == [me()].toSet()
@@ -865,7 +865,7 @@ service cloud.firestore {
         allow update: if isMember() && posted()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
           && request.resource.data.reactions.diff(resource.data.reactions).affectedKeys().hasOnly([me()])
-          && (!(me() in request.resource.data.reactions) || request.resource.data.reactions[me()] in ['😂', '❤️', '😮', '🔥']);
+          && (!(me() in request.resource.data.reactions) || (request.resource.data.reactions[me()] is string && request.resource.data.reactions[me()].matches('^(like|love|haha|wow|sad|thanks|fire|party|strong|x[0-9a-f]{2,6}(_[0-9a-f]{2,6}){0,9})$')));
         allow delete: if false;
       }
     }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Avatar, FaceStack } from './Avatar';
 import { NameBadges } from './Badges';
@@ -42,6 +42,31 @@ export function PostCard({ post, linkToDetail = true }: Props) {
       setMine(mine);
       toast(errorText(e));
     }
+  };
+
+  // One tap opens the photo; a quick second tap loves the post instead.
+  const [burst, setBurst] = useState(0);
+  const lastTap = useRef<{ at: number; t: number | null }>({ at: 0, t: null });
+  const tapPhoto = (url: string) => {
+    const now = Date.now();
+    const l = lastTap.current;
+    if (now - l.at < 280 && l.t) {
+      window.clearTimeout(l.t);
+      lastTap.current = { at: 0, t: null };
+      setBurst((b) => b + 1);
+      try {
+        navigator.vibrate?.(15);
+      } catch {
+        // ignore
+      }
+      if (mine !== 'love') void react('love');
+      return;
+    }
+    const t = window.setTimeout(() => {
+      lastTap.current = { at: 0, t: null };
+      setPhoto(url);
+    }, 280);
+    lastTap.current = { at: now, t };
   };
 
   const addToCalendar = async () => {
@@ -104,11 +129,16 @@ export function PostCard({ post, linkToDetail = true }: Props) {
         <div style={{ position: 'relative' }}>
           <div className={`gallery n${Math.min(post.images.length, 6)}`}>
             {post.images.map((img, i) => (
-              <button key={img.path || i} onClick={() => setPhoto(img.url)} aria-label={`Open photo ${i + 1}`}>
+              <button key={img.path || i} onClick={() => tapPhoto(img.url)} aria-label={`Open photo ${i + 1}. Double-tap to love`}>
                 <img src={img.url} alt="" loading="lazy" width={img.width} height={img.height} />
               </button>
             ))}
           </div>
+          {burst > 0 && (
+            <span key={burst} className="heart-burst" aria-hidden="true">
+              ❤️
+            </span>
+          )}
           {post.music && (
             <div style={{ position: 'absolute', left: 10, right: 10, bottom: 10 }}>
               <MusicBar music={post.music} />
@@ -121,7 +151,7 @@ export function PostCard({ post, linkToDetail = true }: Props) {
       {post.voice && <VoicePlayer voice={post.voice} />}
       {post.musicLink && <LinkEmbed url={post.musicLink} />}
 
-      <ReactionButton mine={mine} counts={post.reactionCounts} onReact={react} />
+      <ReactionButton postId={post.id} mine={mine} counts={post.reactionCounts} onReact={react} />
 
       <Link to={`/post/${post.id}`} className="seen-line" style={{ textDecoration: 'none' }}>
         {post.seenPreview.length > 0 && <FaceStack members={post.seenPreview.map(memberById)} />}

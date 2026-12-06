@@ -1,6 +1,7 @@
 import { doc, getDoc, collection, deleteDoc, onSnapshot, setDoc, updateDoc, serverTimestamp, deleteField } from 'firebase/firestore';
 import { db } from '../firebase';
 import { randomId } from '../lib/ids';
+import { toReactionMap, type ReactionKind } from '../lib/catalog';
 import type { ImageRef } from './types';
 import { ms, str, uploadResumable } from './util';
 
@@ -35,8 +36,7 @@ export interface Shot {
 }
 
 function toShot(uid: string, x: Record<string, unknown>): Shot {
-  const reactions: Record<string, string> = {};
-  if (x.reactions && typeof x.reactions === 'object') for (const [k, v] of Object.entries(x.reactions as Record<string, unknown>)) if (typeof v === 'string') reactions[k] = v;
+  const reactions = toReactionMap(x.reactions);
   return { uid, back: x.back as ImageRef, front: (x.front as ImageRef) ?? null, at: ms(x.at), late: x.late === true, reactions };
 }
 
@@ -76,8 +76,8 @@ export async function postShot(date: string, me: string, momentAt: number, back:
   await setDoc(doc(db, 'clock', date, 'shots', me), { uid: me, back: b, front: f, at: serverTimestamp(), late: Date.now() > momentAt + CLOCK_WINDOW_MS, reactions: {} });
 }
 
-export async function reactShot(date: string, owner: string, me: string, emoji: string | null): Promise<void> {
-  await updateDoc(doc(db, 'clock', date, 'shots', owner), { [`reactions.${me}`]: emoji ?? deleteField() });
+export async function reactShot(date: string, owner: string, me: string, kind: ReactionKind | null): Promise<void> {
+  await updateDoc(doc(db, 'clock', date, 'shots', owner), { [`reactions.${me}`]: kind ?? deleteField() });
 }
 
 export async function deleteShot(date: string, me: string): Promise<void> {

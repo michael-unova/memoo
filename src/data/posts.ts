@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore';
 import { deleteObject, ref } from 'firebase/storage';
 import { db, storage } from '../firebase';
-import { REACTIONS, isPostType, type PostType, type ReactionKind } from '../lib/catalog';
+import { isPostType, isReaction, reactionKey, toReactionMap, type PostType, type ReactionKind } from '../lib/catalog';
 import { prepareImage, randomName, type Crop } from '../lib/media';
 import type { VoiceResult } from '../lib/voice';
 import type { Comment, ImageRef, MusicRef, Post, SeenEntry, VoiceRef } from './types';
@@ -50,7 +50,7 @@ export function toVoice(v: unknown): VoiceRef | null {
 export function toPost(id: string, d: DocumentData): Post {
   const counts: Post['reactionCounts'] = {};
   const rc = (d.reactionCounts ?? {}) as Record<string, unknown>;
-  for (const k of REACTIONS) if (typeof rc[k] === 'number' && (rc[k] as number) > 0) counts[k] = rc[k] as number;
+  for (const [k, n] of Object.entries(rc)) if (isReaction(k) && typeof n === 'number' && n > 0) counts[k] = n;
   return {
     id,
     authorId: str(d.authorId),
@@ -204,9 +204,33 @@ export function watchMyReaction(postId: string, me: string, cb: (k: ReactionKind
     doc(db, 'posts', postId, 'reactions', me),
     (snap) => {
       const k = snap.exists() ? snap.data().kind : null;
-      cb((REACTIONS as readonly string[]).includes(k) ? (k as ReactionKind) : null);
+      cb(isReaction(k) ? k : null);
     },
     () => cb(null),
+  );
+}
+
+export interface Reactor {
+  uid: string;
+  kind: ReactionKind;
+  at: number | null;
+}
+
+/** Everyone who reacted to a post, newest first. */
+export function watchPostReactions(postId: string, cb: (list: Reactor[]) => void): () => void {
+  return onSnapshot(
+    query(collection(db, 'posts', postId, 'reactions'), orderBy('at', 'desc'), limit(500)),
+    (snap) =>
+      cb(
+        snap.docs
+          .map((d) => {
+            const x = d.data({ serverTimestamps: 'estimate' });
+            const k = isReaction(x.kind) ? x.kind : typeof x.kind === 'string' ? reactionKey(x.kind) : '';
+            return { uid: d.id, kind: k, at: ms(x.at) };
+          })
+          .filter((r) => isReaction(r.kind)),
+      ),
+    () => cb([]),
   );
 }
 
@@ -232,11 +256,7 @@ export function watchComments(postId: string, cb: (list: Comment[]) => void, onE
   );
 }
 
-function toCommentReactions(v: unknown): Record<string, ReactionKind> {
-  const out: Record<string, ReactionKind> = {};
-  if (v && typeof v === 'object') for (const [uid, k] of Object.entries(v as Record<string, unknown>)) if ((REACTIONS as readonly string[]).includes(String(k))) out[uid] = k as ReactionKind;
-  return out;
-}
+const toCommentReactions = toReactionMap;
 
 /** Adds a comment, or a reply to the top-level comment `parentId`. */
 export async function addComment(postId: string, me: string, text: string, parentId: string | null = null): Promise<void> {

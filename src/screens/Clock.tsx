@@ -8,8 +8,9 @@ import { BackButton, Empty, Lightbox, Spinner } from '../components/ui';
 import { CLOCK_WINDOW_MS, postShot, reactShot, todayKey, watchClockDay, watchClockStats, watchMyShot, watchShots, type Capture, type ClockDay, type ClockStats, type Shot } from '../data/clock';
 import { errorText } from '../data/util';
 import { lockScroll } from '../lib/scrollLock';
+import { reactionEmoji, reactionLabel, type ReactionKind } from '../lib/catalog';
+import { Pop, useHoldReact } from '../components/ReactionBar';
 
-const REACTS = ['😂', '❤️', '😮', '🔥'];
 
 function useNow(ms = 1000): number {
   const [now, setNow] = useState(Date.now());
@@ -351,14 +352,12 @@ export function ClockCamera() {
 function ShotCard({ s, date, onOpen }: { s: Shot; date: string; onOpen: () => void }) {
   const me = useMe();
   const { memberById, toast } = useApp();
-  const [picking, setPicking] = useState(false);
   const counts = new Map<string, number>();
-  Object.values(s.reactions).forEach((e) => counts.set(e, (counts.get(e) ?? 0) + 1));
-  const mineR = s.reactions[me.uid];
-  const react = (e: string) => {
-    setPicking(false);
-    reactShot(date, s.uid, me.uid, mineR === e ? null : e).catch((err) => toast(errorText(err)));
-  };
+  Object.values(s.reactions).forEach((k) => counts.set(k, (counts.get(k) ?? 0) + 1));
+  const mineR = s.reactions[me.uid] ?? null;
+  const react = (k: ReactionKind | null) => reactShot(date, s.uid, me.uid, k).catch((err) => toast(errorText(err)));
+  const hold = useHoldReact({ mine: mineR, onTap: () => react(mineR ? null : 'love'), onPick: (k) => react(k) });
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
   return (
     <div className="shot">
       <button className="shot-img" onClick={onOpen} aria-label="Open the photo">
@@ -371,19 +370,20 @@ function ShotCard({ s, date, onOpen }: { s: Shot; date: string; onOpen: () => vo
       </button>
       <div className="shot-foot">
         <span style={{ color: s.late ? 'var(--clay)' : 'var(--teal)', fontWeight: 700 }}>{s.late ? 'Late' : 'On time'}</span>
-        <button className="shot-react" onClick={() => setPicking(!picking)} aria-label="React">
-          {counts.size ? `${[...counts.keys()].slice(0, 3).join('')} ${Object.keys(s.reactions).length}` : '+ 😊'}
+        <button
+          type="button"
+          className={`shot-react${mineR ? ' on' : ''}`}
+          {...hold.trigger}
+          style={hold.trigger.style}
+          aria-label={mineR ? `Your reaction: ${reactionLabel(mineR)}. Tap to remove, hold to change` : 'Love. Hold for more reactions'}
+        >
+          <Pop value={mineR}>
+            <span>{top.length ? top.map(([k]) => reactionEmoji(k)).join('') : reactionEmoji('love')}</span>
+          </Pop>
+          {top.length > 0 && <span style={{ marginLeft: 4 }}>{Object.keys(s.reactions).length}</span>}
         </button>
       </div>
-      {picking && (
-        <div className="shot-picker">
-          {REACTS.map((e) => (
-            <button key={e} className={mineR === e ? 'on' : ''} onClick={() => react(e)} aria-label={`React ${e}`}>
-              {e}
-            </button>
-          ))}
-        </div>
-      )}
+      {hold.layer}
     </div>
   );
 }

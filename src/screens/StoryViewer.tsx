@@ -9,8 +9,8 @@ import { MusicBar } from '../components/Music';
 import { Sheet } from '../components/ui';
 import { deleteStory, markStoryViewed, watchStoryViews } from '../data/stories';
 import { openDirect, sendText } from '../data/chat';
-import { ReactionRow } from '../components/MessageBits';
-import { REACTION_EMOJI, type ReactionKind } from '../lib/catalog';
+import { reactionEmoji, type ReactionKind } from '../lib/catalog';
+import { useHoldReact } from '../components/ReactionBar';
 import { errorText } from '../data/util';
 import { markStorySeenLocally, useStories } from '../hooks/useStories';
 import { shortTime } from '../lib/time';
@@ -131,7 +131,7 @@ export function StoryViewer() {
       const cid = await openDirect(me.uid, uid);
       await sendText(cid, me.uid, text, { story: { storyId: story.id, authorId: uid, url: story.image.url, reaction } });
       setSentFor((m) => ({ ...m, [story.id]: reaction ?? 'reply' }));
-      toast(reaction ? `${REACTION_EMOJI[reaction]} sent to ${author?.preferredName ?? 'them'}` : `Reply sent to ${author?.preferredName ?? 'them'}`);
+      toast(reaction ? `${reactionEmoji(reaction)} sent to ${author?.preferredName ?? 'them'}` : `Reply sent to ${author?.preferredName ?? 'them'}`);
     } catch (e) {
       toast(errorText(e));
     } finally {
@@ -140,8 +140,9 @@ export function StoryViewer() {
   };
   const react = (k: ReactionKind) => {
     setPicking(false);
-    void sendToAuthor(REACTION_EMOJI[k], k);
+    void sendToAuthor(reactionEmoji(k), k);
   };
+  const hold = useHoldReact({ mine: null, onTap: () => react('love'), onPick: react, onOpenChange: setPicking, disabled: sending });
   const submitReply = () => {
     const t = reply.trim();
     if (!t) return;
@@ -294,7 +295,6 @@ export function StoryViewer() {
               <Icon name="eye" size={18} /> Seen by {viewers.length}
             </button>
           )}
-          {!mine && picking && <ReactionRow mine={null} onPick={react} dark />}
           {!mine && (
             <div className="row" style={{ gap: 8 }}>
               <label className="sr-only" htmlFor="story-reply">
@@ -318,10 +318,10 @@ export function StoryViewer() {
                 </button>
               ) : (
                 <>
-                  <button className="icon-btn" style={{ background: 'rgba(255,255,255,0.14)', color: '#fff', fontSize: 22 }} aria-label="Send love" onClick={() => react('love')} disabled={sending}>
-                    {REACTION_EMOJI.love}
+                  <button className="icon-btn" {...hold.trigger} style={{ ...hold.trigger.style, background: 'rgba(255,255,255,0.14)', color: '#fff', fontSize: 22 }} aria-label="Send love. Hold and slide for other reactions" disabled={sending}>
+                    {reactionEmoji('love')}
                   </button>
-                  <button className="icon-btn" style={{ background: picking ? '#fff' : 'rgba(255,255,255,0.14)', color: picking ? '#12101A' : '#fff' }} aria-label="More reactions" aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
+                  <button className="icon-btn" style={{ background: picking ? '#fff' : 'rgba(255,255,255,0.14)', color: picking ? '#12101A' : '#fff' }} aria-label="More reactions" aria-expanded={picking} onClick={(e) => (picking ? hold.close() : hold.openAt(e.currentTarget, false))}>
                     <Icon name="smile" size={20} />
                   </button>
                 </>
@@ -331,6 +331,7 @@ export function StoryViewer() {
         </div>
       </div>
 
+      {hold.layer}
       <Sheet open={showViewers} onClose={() => setShowViewers(false)} title={`Seen by ${viewers.length}`}>
         <div className="list" style={{ background: 'var(--sand-2)' }}>
           {viewers.length === 0 && <div className="empty">Nobody yet.</div>}

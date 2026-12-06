@@ -8,8 +8,9 @@ import { Icon } from '../components/Icon';
 import { PostCard } from '../components/PostCard';
 import { BackButton, Empty, Spinner } from '../components/ui';
 import { addComment, deleteComment, deletePost, reactToComment, watchComments, watchPost, watchSeen } from '../data/posts';
-import { ReactionChips, ReactionRow } from '../components/MessageBits';
-import { REACTION_EMOJI, REACTION_LABEL } from '../lib/catalog';
+import { ReactionChips } from '../components/MessageBits';
+import { Pop, useHoldReact } from '../components/ReactionBar';
+import { reactionEmoji, reactionLabel, reactionWord, type ReactionKind } from '../lib/catalog';
 import { errorText } from '../data/util';
 import { clock, shortTime } from '../lib/time';
 import type { Comment, Post, SeenEntry } from '../data/types';
@@ -27,7 +28,6 @@ export function PostDetail() {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [replying, setReplying] = useState<{ parentId: string; name: string } | null>(null);
-  const [reacting, setReacting] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => watchPost(id, setPost, () => setPost(null)), [id]);
@@ -123,14 +123,7 @@ export function PostDetail() {
                         <div style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{c.text}</div>
                       </div>
                       <div className="row" style={{ gap: 4, marginTop: 2, flexWrap: 'wrap' }}>
-                        <button
-                          className="btn btn-ghost"
-                          style={{ height: 30, padding: '0 8px', fontSize: 12, borderColor: 'transparent', color: mine ? 'var(--teal)' : 'var(--ink-soft)', fontWeight: 700 }}
-                          onClick={() => setReacting(reacting === c.id ? null : c.id)}
-                          aria-expanded={reacting === c.id}
-                        >
-                          {mine ? `${REACTION_EMOJI[mine]} ${REACTION_LABEL[mine]}` : 'React'}
-                        </button>
+                        <CommentReact mine={mine} onReact={(k) => reactToComment(post.id, c.id, me.uid, k).catch((e) => toast(errorText(e)))} />
                         <button
                           className="btn btn-ghost"
                           style={{ height: 30, padding: '0 8px', fontSize: 12, borderColor: 'transparent', color: 'var(--ink-soft)', fontWeight: 700 }}
@@ -144,15 +137,6 @@ export function PostDetail() {
                         </button>
                         <ReactionChips reactions={c.reactions} me={me.uid} names={nameOf} onToggle={(k) => reactToComment(post.id, c.id, me.uid, mine === k ? null : k).catch((e) => toast(errorText(e)))} />
                       </div>
-                      {reacting === c.id && (
-                        <ReactionRow
-                          mine={mine}
-                          onPick={(k) => {
-                            setReacting(null);
-                            reactToComment(post.id, c.id, me.uid, mine === k ? null : k).catch((e) => toast(errorText(e)));
-                          }}
-                        />
-                      )}
                     </div>
                     {(c.authorId === me.uid || me.role === 'admin') && (
                       <button
@@ -262,5 +246,33 @@ export function PostDetail() {
         </section>
       </div>
     </main>
+  );
+}
+
+/** "Like" under a comment: tap to like or remove, hold and slide for another reaction. */
+function CommentReact({ mine, onReact }: { mine: ReactionKind | null; onReact: (k: ReactionKind | null) => void }) {
+  const hold = useHoldReact({ mine, onTap: () => onReact(mine ? null : 'like'), onPick: (k) => onReact(k) });
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-ghost"
+        {...hold.trigger}
+        style={{ ...hold.trigger.style, height: 30, padding: '0 8px', fontSize: 12, borderColor: 'transparent', color: mine ? 'var(--teal)' : 'var(--ink-soft)', fontWeight: 700, gap: 4 }}
+        aria-label={mine ? `Your reaction: ${reactionLabel(mine)}. Tap to remove, hold to change` : 'Like. Hold for more reactions'}
+      >
+        {mine ? (
+          <>
+            <Pop value={mine}>
+              <span style={{ fontSize: 15 }}>{reactionEmoji(mine)}</span>
+            </Pop>
+            {reactionWord(mine)}
+          </>
+        ) : (
+          'Like'
+        )}
+      </button>
+      {hold.layer}
+    </>
   );
 }

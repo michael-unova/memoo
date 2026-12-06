@@ -9,9 +9,10 @@ import { VoicePlayer } from '../components/Voice';
 import { BackButton, Empty, Lightbox, MoodChip, Spinner } from '../components/ui';
 import { useRecorder } from '../hooks/useRecorder';
 import { MAX_MESSAGE_LENGTH, deleteMessageForEveryone, deleteMessageForMe, markRead, quoteOf, reactToMessage, sendImage, sendText, sendVoice, watchConversation, watchMessages } from '../data/chat';
-import { MessageActions, QuoteBlock, ReactionChips, SwipeRow } from '../components/MessageBits';
+import { MessageActions, QuoteBlock, ReactionChips, SwipeRow, type HoldInfo } from '../components/MessageBits';
+import { useHoldReact } from '../components/ReactionBar';
 import { useAsk } from '../components/Dialog';
-import { REACTION_EMOJI } from '../lib/catalog';
+import { reactionEmoji } from '../lib/catalog';
 import { setTyping, watchPresence, watchTyping, type Presence } from '../data/presence';
 import { errorText } from '../data/util';
 import { dmPeer } from '../lib/ids';
@@ -166,6 +167,21 @@ export function ChatRoom() {
 
   const toggleReaction = (m: Message, k: (typeof m.reactions)[string] | null) => {
     reactToMessage(id, m.id, me.uid, k).catch((e) => toast(errorText(e)));
+  };
+
+  // Hold a message: the reaction bar pops up; slide and let go to react, or let go to open the menu.
+  const holdMsg = useRef<Message | null>(null);
+  const [holdMine, setHoldMine] = useState<string | null>(null);
+  const msgHold = useHoldReact({
+    mine: holdMine,
+    onPick: (k) => holdMsg.current && toggleReaction(holdMsg.current, k),
+    onHoldRelease: () => holdMsg.current && setActing(holdMsg.current),
+  });
+  const onHoldMessage = (m: Message, info?: HoldInfo) => {
+    if (m.deleted || !info) return setActing(m);
+    holdMsg.current = m;
+    setHoldMine(m.reactions[me.uid] ?? null);
+    msgHold.openAt(info.el, true, { x: info.x, y: info.y });
   };
 
   const pickImage = async (files: File[]) => {
@@ -326,14 +342,14 @@ export function ChatRoom() {
                     {sender?.preferredName ?? 'Former member'} <NameBadges uid={m.senderId} size={13} />
                   </Link>
                 )}
-                <SwipeRow mine={mine} onReply={() => !m.deleted && startReply(m)} onHold={() => setActing(m)}>
+                <SwipeRow mine={mine} onReply={() => !m.deleted && startReply(m)} onHold={(info) => onHoldMessage(m, info)}>
                   {m.story && !m.deleted && (
                     <div className="story-ref">
                       <span className="label">
                         {m.story.reaction ? (mine ? 'You reacted to their story' : 'Reacted to your story') : mine ? 'You replied to their story' : 'Replied to your story'}
                       </span>
                       <StoryThumb url={m.story.url} />
-                      {m.story.reaction && <span className="big-emoji">{REACTION_EMOJI[m.story.reaction]}</span>}
+                      {m.story.reaction && <span className="big-emoji">{reactionEmoji(m.story.reaction)}</span>}
                     </div>
                   )}
                   {m.deleted ? (
@@ -452,6 +468,7 @@ export function ChatRoom() {
         )}
       </div>
       <Lightbox src={photo} onClose={() => setPhoto(null)} />
+      {msgHold.layer}
       <MessageActions
         message={acting}
         me={me.uid}
