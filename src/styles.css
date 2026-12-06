@@ -764,3 +764,56 @@ img { display: block; max-width: 100%; }
 .album-day.has small { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.7); }
 .album-day.late { box-shadow: inset 0 0 0 2px var(--clay); }
 .secret-link { background: var(--paper); border: 1px solid var(--line); color: var(--ink); min-width: 0; gap: 6px; line-height: 1.2; }
+
+/* ---------- Video stories ---------- */
+.story-play { position: absolute; right: -3px; bottom: -3px; width: 22px; height: 22px; border-radius: 11px; background: #F0743E; color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px var(--sand); }
+.story-play svg { fill: currentColor; margin-left: 1px; }
+.new-tag { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; margin-left: 4px; border-radius: 9px; background: #F0743E; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; vertical-align: 2px; }
+.vs { position: fixed; inset: 0; z-index: 90; background: #000; color: #fff; display: flex; flex-direction: column; overscroll-behavior: contain; }
+.vs-stage { position: absolute; inset: 0; background: #0B0D12; }
+.vs-stage video { width: 100%; height: 100%; object-fit: cover; }
+.vs-stage video.mirror { transform: scaleX(-1); }
+.vs-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px; text-align: center; background: linear-gradient(170deg, #3B2A55, #0B0D12 70%); }
+.vs-empty .btn { width: 100%; max-width: 320px; }
+.vs-top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: calc(var(--safe-top) + 12px) 14px 12px; background: linear-gradient(rgba(0,0,0,0.45), transparent); }
+.vs-top.static { background: none; padding-bottom: 6px; }
+.vs-round { width: 44px; height: 44px; border-radius: 22px; background: rgba(0,0,0,0.35); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.vs-round:disabled { opacity: 0.4; }
+.vs-timer { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 17px; background: rgba(0,0,0,0.4); font-weight: 800; font-variant-numeric: tabular-nums; }
+.vs-timer.on { background: #DC2626; }
+.vs-timer i { width: 8px; height: 8px; border-radius: 4px; background: #fff; animation: vsblink 1s infinite; }
+@keyframes vsblink { 50% { opacity: 0.3; } }
+.vs-bottom { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(var(--safe-bottom) + 44px); display: flex; align-items: center; justify-content: space-around; }
+.vs-gallery { width: 52px; height: 52px; border-radius: 14px; background: rgba(255,255,255,0.16); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.7); }
+.vs-gallery:disabled { opacity: 0.35; }
+.vs-rec { position: relative; width: 96px; height: 96px; padding: 0; background: none; border: 0; }
+.vs-rec svg { position: absolute; inset: 0; }
+.vs-rec span { position: absolute; inset: 14px; border-radius: 34px; background: #DC2626; transition: inset 0.2s, border-radius 0.2s; }
+.vs-rec.on span { inset: 28px; border-radius: 10px; }
+.vs-hint { position: absolute; z-index: 2; left: 0; right: 0; bottom: calc(var(--safe-bottom) + 14px); margin: 0; text-align: center; font-size: 12.5px; opacity: 0.85; }
+.vs-edit { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 0 14px calc(var(--safe-bottom) + 14px); background: #0B0D12; overflow-y: auto; }
+.vs-edit .vs-top { padding-left: 0; padding-right: 0; }
+.vs-preview { position: relative; flex: 1 1 auto; min-height: 220px; max-height: 58dvh; display: flex; justify-content: center; }
+.vs-preview video { height: 100%; max-width: 100%; border-radius: 20px; background: #000; object-fit: contain; }
+.vs-caption { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); max-width: 80%; background: rgba(0,0,0,0.5); padding: 8px 12px; border-radius: 12px; font-weight: 700; font-size: 16px; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
+.vs-trim { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
+.vs-strip { position: relative; height: 56px; border-radius: 10px; overflow: hidden; touch-action: none; user-select: none; }
+.vs-frames { position: absolute; inset: 0; display: flex; background: #222; }
+.vs-frames img { flex: 1; min-width: 0; height: 100%; object-fit: cover; pointer-events: none; }
+.vs-frames-empty { flex: 1; background: repeating-linear-gradient(90deg, #2A2E38 0 40px, #1F232C 40px 80px); }
+.vs-dim { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,0.62); pointer-events: none; }
+.vs-win { position: absolute; top: 0; bottom: 0; box-shadow: inset 0 0 0 3px #FCD34D; border-radius: 8px; cursor: grab; touch-action: none; }
+.vs-handle { position: absolute; top: 0; bottom: 0; width: 22px; background: #FCD34D; touch-action: none; }
+.vs-handle::after { content: ''; position: absolute; left: 9px; top: 18px; bottom: 18px; width: 4px; border-radius: 2px; background: #78350F; }
+.vs-handle.l { left: -2px; border-radius: 8px 0 0 8px; }
+.vs-handle.r { right: -2px; border-radius: 0 8px 8px 0; }
+.vs-input { flex-shrink: 0; height: 48px; border-radius: 14px; border: 0; background: rgba(255,255,255,0.1); color: #fff; padding: 0 14px; font-size: 15px; outline: none; }
+.vs-input::placeholder { color: rgba(255,255,255,0.55); }
+.vs-info { flex-shrink: 0; display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: rgba(255,255,255,0.07); color: #D1D5DB; font-size: 12.5px; line-height: 1.35; }
+.vs-send { flex-shrink: 0; background: #F0743E; color: #fff; }
+.vs-work { position: absolute; inset: 0; z-index: 5; background: rgba(5,6,10,0.86); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 30px; text-align: center; }
+.vs-spin { width: 48px; height: 48px; border-radius: 50%; border: 4px solid rgba(255,255,255,0.25); border-top-color: #fff; animation: vsspin 0.9s linear infinite; }
+@keyframes vsspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .vs-timer i, .vs-spin { animation-duration: 3s; } }
+.story span.story-ring { overflow: visible; max-width: none; }
+.story span.story-play { overflow: visible; max-width: none; font-size: 0; }

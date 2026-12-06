@@ -34,7 +34,9 @@ service firebase.storage {
 
     match /stories/{uid}/{file} {
       allow read: if isMember();
-      allow create: if isMember() && request.auth.uid == uid && isImage(15);
+      allow create: if isMember() && request.auth.uid == uid
+        && (isImage(15)
+          || (request.resource.size < 31 * 1024 * 1024 && request.resource.contentType.matches('video/(mp4|webm|quicktime|3gpp|x-m4v)')));
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
 

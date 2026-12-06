@@ -60,10 +60,23 @@ export interface Sound {
   createdAt: number | null;
 }
 
+export interface StoryVideo {
+  url: string;
+  path: string;
+  /** Seconds to play: start and end inside the file (0 and duration once made lighter). */
+  start: number;
+  end: number;
+  width: number;
+  height: number;
+  size: number;
+}
+
 export interface Story {
   id: string;
   authorId: string;
+  /** The picture, or the cover picture of a video. */
   image: ImageRef;
+  video: StoryVideo | null;
   caption: string;
   music: MusicRef | null;
   createdAt: number | null;

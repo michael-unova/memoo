@@ -8,6 +8,7 @@ import { Icon } from '../components/Icon';
 import { PostSkeleton } from '../components/Loader';
 import { NewPostSheet } from '../components/NewPostSheet';
 import { NewStorySheet } from '../components/NewStorySheet';
+import { VideoStory } from '../components/VideoStory';
 import { PostCard } from '../components/PostCard';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { PushBanner } from '../components/PushBanner';
@@ -22,11 +23,16 @@ import type { Member, Post } from '../data/types';
 
 const PAGE = 20;
 
-function StoryBubble({ member, hasStory, seen, onClick, label, labelColor }: { member: Member; hasStory: boolean; seen: boolean; onClick: () => void; label: string; labelColor?: string }) {
+function StoryBubble({ member, hasStory, seen, video, onClick, label, labelColor }: { member: Member; hasStory: boolean; seen: boolean; video?: boolean; onClick: () => void; label: string; labelColor?: string }) {
   return (
     <button className="story" onClick={onClick}>
-      <span style={{ display: 'inline-flex', borderRadius: '50%', padding: 3, border: `3px solid ${hasStory ? (seen ? 'var(--line-2)' : '#F0743E') : 'transparent'}` }}>
+      <span className="story-ring" style={{ position: 'relative', display: 'inline-flex', borderRadius: '50%', padding: 3, border: `3px solid ${hasStory ? (seen ? 'var(--line-2)' : '#F0743E') : 'transparent'}` }}>
         <Avatar member={member} size={hasStory ? 54 : 60} showMood={!hasStory} badge={false} />
+        {hasStory && video && (
+          <span className="story-play" aria-label="Video story">
+            <Icon name="play" size={10} />
+          </span>
+        )}
       </span>
       <span style={labelColor ? { color: labelColor } : undefined}>{label}</span>
     </button>
@@ -45,6 +51,7 @@ export function Feed() {
   const [composing, setComposing] = useState(false);
   const [storyMenu, setStoryMenu] = useState(false);
   const [newStory, setNewStory] = useState(false);
+  const [newVideo, setNewVideo] = useState(false);
   const { byAuthor, allSeen } = useStories();
 
   useEffect(() => {
@@ -107,6 +114,7 @@ export function Feed() {
                 member={m}
                 hasStory={has}
                 seen={allSeen(m.uid)}
+                video={(byAuthor.get(m.uid) ?? []).some((x) => x.video)}
                 onClick={() => nav(has ? `/stories/${m.uid}` : `/u/${m.uid}`)}
                 label={s ? s.label : m.preferredName}
                 labelColor={s?.fg}
@@ -164,6 +172,7 @@ export function Feed() {
 
       <NewPostSheet open={composing} onClose={() => setComposing(false)} />
       <NewStorySheet open={newStory} onClose={() => setNewStory(false)} />
+      <VideoStory open={newVideo} onClose={() => setNewVideo(false)} />
 
       <Sheet open={storyMenu} onClose={() => setStoryMenu(false)} title="Share with the team">
         <div className="list" style={{ background: 'var(--sand-2)' }}>
@@ -181,9 +190,20 @@ export function Feed() {
             </span>
             <span className="grow">
               <span className="title" style={{ display: 'block' }}>
-                Add a story
+                Add a photo story
               </span>
               <span className="sub">A photo with a song, gone after 24 hours</span>
+            </span>
+          </button>
+          <button className="list-item" onClick={() => (setStoryMenu(false), setNewVideo(true))}>
+            <span className="icon-btn" style={{ background: 'var(--clay-soft)', color: 'var(--clay)' }}>
+              <Icon name="video" />
+            </span>
+            <span className="grow">
+              <span className="title" style={{ display: 'block' }}>
+                Add a video story <span className="new-tag">NEW</span>
+              </span>
+              <span className="sub">Up to 30 seconds, gone after 24 hours</span>
             </span>
           </button>
           <button className="list-item" onClick={() => (setStoryMenu(false), nav('/humeur'))}>

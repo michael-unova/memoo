@@ -38,6 +38,8 @@ const PATHS = {
   link: 'M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1',
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   gift: 'M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7c-2-4-6-3-5 0M12 7c2-4 6-3 5 0',
+  play: 'M7 4.5v15l12-7.5z',
+  video: 'M3 6h12v12H3zM15 10l6-3v10l-6-3',
   upload: 'M12 16V4M7 9l5-5 5 5M5 20h14',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
   reply: 'M9 7L4 12l5 5M4 12h11a5 5 0 015 5v1',

@@ -406,6 +406,7 @@ export const onStoryViewCreated = onDocumentCreated('stories/{storyId}/views/{ui
 
 export const onStoryDeleted = onDocumentDeleted('stories/{storyId}', async (event) => {
   await deleteFile(event.data?.get('image')?.path);
+  await deleteFile(event.data?.get('video')?.path);
   await db.recursiveDelete(db.collection('stories').doc(event.params.storyId).collection('views'));
 });
 

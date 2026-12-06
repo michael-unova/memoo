@@ -142,6 +142,11 @@ function seed() {
   __seed('secrets/s4/guesses/me', { guess: 'rado' });
   __seed('secrets/s4/guesses/fanja', { guess: 'lova' });
 
+  // Stories: a video from Fanja, a photo from Hery
+  const vimg = { url: '/smoke/media/test.jpg', path: 'x', width: 720, height: 1280 };
+  __seed('stories/st1', { authorId: 'fanja', image: vimg, video: { url: '/smoke/media/test.webm', path: 'v', start: 2, end: 12, width: 720, height: 1280, size: 3600000 }, caption: 'Happy birthday Toky!! 🎂', music: null, createdAt: ts(now - 7e5), expiresAt: now + 8e7, viewCount: 4 });
+  __seed('stories/st2', { authorId: 'hery', image: vimg, video: null, caption: '', music: null, createdAt: ts(now - 6e5), expiresAt: now + 8e7, viewCount: 2 });
+
   // Memoo o'clock
   const pic = (a: string, b: string, t: string) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="600" height="800" fill="url(#g)"/><text x="300" y="420" font-size="64" text-anchor="middle" fill="white" font-family="sans-serif">${t}</text></svg>`)}`;
   const img = (u: string) => ({ url: u, path: 'x', width: 600, height: 800 });
@@ -201,6 +206,7 @@ const MoneyRecurring = L(() => import('../src/screens/MoneyScreens'), 'MoneyRecu
 const MoneyGoal = L(() => import('../src/screens/MoneyScreens'), 'MoneyGoal');
 const TripDetail = L(() => import('../src/screens/Trips'), 'TripDetail');
 const TripPaid = L(() => import('../src/screens/Trips'), 'TripPaid');
+const StoryViewer = L(() => import('../src/screens/StoryViewer'), 'StoryViewer');
 const SecretScreen = L(() => import('../src/screens/Secret'), 'SecretScreen');
 const SecretChat = L(() => import('../src/screens/Secret'), 'SecretChat');
 const ClockToday = L(() => import('../src/screens/Clock'), 'ClockToday');
@@ -235,6 +241,7 @@ function Shell() {
           <Route path="/space/goal" element={<MoneyGoal />} />
           <Route path="/trips/:id" element={<TripDetail />} />
           <Route path="/trips/:id/paid" element={<TripPaid />} />
+          <Route path="/stories/:uid" element={<StoryViewer />} />
           <Route path="/secret/:id" element={<SecretScreen />} />
           <Route path="/secret/:id/chat/:mode" element={<SecretChat />} />
           <Route path="/clock" element={<ClockToday />} />

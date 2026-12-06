@@ -16,6 +16,8 @@ import { markStorySeenLocally, useStories } from '../hooks/useStories';
 import { shortTime } from '../lib/time';
 
 const STORY_MS = 6000;
+/** Remembered while Memoo is open: once someone turns the sound off, it stays off. */
+let soundOff = false;
 
 export function StoryViewer() {
   const { uid = '' } = useParams();
@@ -50,8 +52,66 @@ export function StoryViewer() {
 
   useEffect(() => (mine && story ? watchStoryViews(story.id, setViewers) : undefined), [mine, story?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const holding = paused || showViewers || typingReply || picking;
+  const vid = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useState(soundOff);
+  const [buffering, setBuffering] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+
+  // Video stories: start at the kept part, follow the picture for the progress bar, move on at the end.
   useEffect(() => {
-    if (!story || paused || showViewers || typingReply || picking) return;
+    const v = vid.current;
+    if (!story?.video || !v) return;
+    setVideoError(false);
+    setBuffering(true);
+    const { start, end } = story.video;
+    const go = () => {
+      if (Math.abs(v.currentTime - start) > 0.3) v.currentTime = start;
+    };
+    if (v.readyState >= 1) go();
+    else v.addEventListener('loadedmetadata', go, { once: true });
+    const onTime = () => {
+      const p = (v.currentTime - start) / Math.max(0.1, end - start);
+      if (v.currentTime >= end - 0.05) {
+        v.pause();
+        next();
+      } else setProgress(Math.max(0, Math.min(1, p)));
+    };
+    const onEnded = () => next();
+    const onWait = () => setBuffering(true);
+    const onPlay = () => setBuffering(false);
+    const onErr = () => (setVideoError(true), setBuffering(false));
+    v.addEventListener('timeupdate', onTime);
+    v.addEventListener('ended', onEnded);
+    v.addEventListener('waiting', onWait);
+    v.addEventListener('playing', onPlay);
+    v.addEventListener('error', onErr);
+    return () => {
+      v.removeEventListener('loadedmetadata', go);
+      v.removeEventListener('timeupdate', onTime);
+      v.removeEventListener('ended', onEnded);
+      v.removeEventListener('waiting', onWait);
+      v.removeEventListener('playing', onPlay);
+      v.removeEventListener('error', onErr);
+    };
+  }, [story?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const v = vid.current;
+    if (!story?.video || !v) return;
+    if (holding) return void v.pause();
+    v.muted = muted;
+    void v.play().catch(() => {
+      // The phone blocked sound: play silently and offer the sound button.
+      v.muted = true;
+      setMuted(true);
+      soundOff = true;
+      void v.play().catch(() => undefined);
+    });
+  }, [story?.id, holding, muted]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!story || story.video || paused || showViewers || typingReply || picking) return;
     const base = Date.now() - progress * STORY_MS;
     const t = window.setInterval(() => {
       const p = (Date.now() - base) / STORY_MS;
@@ -106,7 +166,10 @@ export function StoryViewer() {
   };
   const prev = () => {
     if (index > 0) setIndex((i) => i - 1);
-    else setProgress(0);
+    else {
+      setProgress(0);
+      if (story?.video && vid.current) vid.current.currentTime = story.video.start;
+    }
   };
 
   if (stories.length === 0 && list.length === 0) {
@@ -130,7 +193,30 @@ export function StoryViewer() {
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 80, background: '#0E0F14', display: 'flex', justifyContent: 'center' }}>
       <div style={{ position: 'relative', width: '100%', maxWidth: 560, height: '100dvh' }}>
-        <img src={story.image.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+        {story.video ? (
+          <video
+            key={story.id}
+            ref={vid}
+            src={story.video.url}
+            poster={story.image.url}
+            playsInline
+            preload="auto"
+            muted={muted}
+            style={{ width: '100%', height: '100%', objectFit: 'contain', background: '#0E0F14' }}
+          />
+        ) : (
+          <img src={story.image.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+        )}
+        {story.video && buffering && !videoError && !holding && (
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none' }}>
+            <span className="vs-spin" aria-label="Loading the video" />
+          </div>
+        )}
+        {story.video && videoError && (
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none', color: '#fff', textAlign: 'center', padding: 30 }}>
+            <span style={{ background: 'rgba(0,0,0,0.55)', padding: '12px 16px', borderRadius: 16 }}>This video could not play. Check your connection, or tap to go to the next story.</span>
+          </div>
+        )}
 
         <div style={{ position: 'absolute', top: 0, left: 0, right: 0, padding: 'calc(var(--safe-top) + 10px) 12px 0', background: 'linear-gradient(rgba(0,0,0,0.55), transparent)' }}>
           <div className="row" style={{ gap: 4 }}>
@@ -146,6 +232,21 @@ export function StoryViewer() {
               <div style={{ fontWeight: 700, fontSize: 14 }}>{author?.preferredName ?? 'Former member'}</div>
               <div style={{ fontSize: 12, opacity: 0.8 }}>{shortTime(story.createdAt)}</div>
             </div>
+            {story.video && (
+              <button
+                className="icon-btn"
+                style={{ background: 'rgba(255,255,255,0.14)', color: '#fff' }}
+                aria-label={muted ? 'Turn the sound on' : 'Turn the sound off'}
+                onClick={() => {
+                  const m = !muted;
+                  soundOff = m;
+                  setMuted(m);
+                  if (vid.current) vid.current.muted = m;
+                }}
+              >
+                <Icon name={muted ? 'mute' : 'volume'} size={18} />
+              </button>
+            )}
             {mine && (
               <button
                 className="icon-btn"

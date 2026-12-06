@@ -16,8 +16,10 @@ precacheAndRoute(self.__WB_MANIFEST);
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/__\//] }));
 
 // Photos and voice notes from Firebase Storage: cache on first view.
+// Videos are left to the browser: they stream in parts (Range requests) and only live 24 hours.
+const isVideo = (url: URL, request: Request) => request.headers.has('range') || request.destination === 'video' || /\.(mp4|webm|mov|m4v|3gp)$/i.test(decodeURIComponent(url.pathname));
 registerRoute(
-  ({ url }) => url.hostname === 'firebasestorage.googleapis.com' || url.hostname.endsWith('.firebasestorage.app'),
+  ({ url, request }) => (url.hostname === 'firebasestorage.googleapis.com' || url.hostname.endsWith('.firebasestorage.app')) && !isVideo(url, request),
   new CacheFirst({
     cacheName: 'memoo-media',
     plugins: [new ExpirationPlugin({ maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 30, purgeOnQuotaError: true })],

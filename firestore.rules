@@ -302,9 +302,18 @@ service cloud.firestore {
     match /stories/{storyId} {
       allow read: if isMember();
       allow create: if isMember()
-        && request.resource.data.keys().hasOnly(['authorId', 'image', 'caption', 'music', 'createdAt', 'expiresAt', 'viewCount'])
+        && request.resource.data.keys().hasOnly(['authorId', 'image', 'video', 'caption', 'music', 'createdAt', 'expiresAt', 'viewCount'])
         && request.resource.data.authorId == me()
         && request.resource.data.image is map
+        && (!('video' in request.resource.data) || request.resource.data.video == null
+          || (request.resource.data.video is map
+            && request.resource.data.video.keys().hasOnly(['url', 'path', 'start', 'end', 'width', 'height', 'size'])
+            && validString(request.resource.data.video.url, 2048)
+            && request.resource.data.video.path.matches('stories/' + me() + '/.*')
+            && request.resource.data.video.start is number && request.resource.data.video.end is number
+            && request.resource.data.video.start >= 0
+            && request.resource.data.video.end > request.resource.data.video.start
+            && request.resource.data.video.end - request.resource.data.video.start <= 31))
         && validString(request.resource.data.caption, 200)
         && (request.resource.data.music == null || validMusic(request.resource.data.music))
         && request.resource.data.createdAt == request.time
